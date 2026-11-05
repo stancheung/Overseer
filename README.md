@@ -1,1 +1,114 @@
-# smb-fleet-browser
+# SMB Fleet Browser
+
+Avalonia desktop app for browsing the same SMB share layout across many Windows hosts on a LAN (for example ~34 Windows 11 PCs plus one file server). Hosts, credentials, and per-machine share paths live in a local SQLite database.
+
+## Requirements
+
+- **OS:** Windows 10/11 or Windows Server (SMB + DPAPI). The app is intended to run on your admin/jump machine on the LAN.
+- **Network:** TCP **445** open to each target host (SMB). Sidebar status uses a quick port-445 probe; browsing uses authenticated SMB.
+- **.NET:** [.NET 9 SDK](https://dotnet.microsoft.com/download) on the build/run machine.
+
+## Build & run (Windows Server / Win11)
+
+```powershell
+git clone https://github.com/stancheung/smb-fleet-browser.git
+cd smb-fleet-browser
+dotnet restore
+dotnet build SmbFleetBrowser.sln -c Release
+dotnet run --project src/SmbFleetBrowser/SmbFleetBrowser.csproj -c Release
+```
+
+**Self-contained publish (win-x64):**
+
+```powershell
+dotnet publish src/SmbFleetBrowser/SmbFleetBrowser.csproj -c Release -r win-x64 --self-contained false
+# Output: src/SmbFleetBrowser/bin/Release/net9.0/win-x64/publish/
+```
+
+### Linux / CI note
+
+The solution **builds on Linux** (including `-r win-x64`) for CI and cloud agents. **SMB connect and DPAPI encryption only work on Windows.** On non-Windows runtimes the app starts, but connecting shows a platform error.
+
+## Usage
+
+1. **Add host** — IP, username, password, share path (see below), optional display name and domain.
+2. **Import CSV** — bulk add hosts (`samples/hosts.sample.csv` uses fake passwords only).
+3. **Sidebar** — lists IP (and display name) with reachability (445 probe / connected / auth error).
+4. **Click a host** — connects with that row’s credentials and lists files in the main panel.
+5. **Navigate** — double-click folders; **Up** moves to the parent directory; breadcrumb shows the current UNC path.
+6. **Refresh** — re-probes all hosts and reloads the current folder when connected.
+7. **Disconnect** — closes the SMB session.
+
+Share path format:
+
+- `Data` → `\\{ip}\Data`
+- `Data\Reports` → starts in `\\{ip}\Data\Reports`
+
+## CSV import format
+
+Required columns (header row optional):
+
+```text
+ip,username,password,share_path
+```
+
+Optional columns: `display_name`, `domain`.
+
+Example:
+
+```text
+192.168.10.11,fleet_user,secret,Data,WS-PC-011,CORP
+```
+
+See `samples/hosts.sample.csv` for a safe template (no real secrets).
+
+## Database location
+
+SQLite file:
+
+```text
+%LOCALAPPDATA%\SmbFleetBrowser\hosts.db
+```
+
+Schema columns: `IpAddress`, `Username`, `PasswordBlob` (encrypted), `SharePath`, optional `DisplayName`, `Domain`, `CreatedAt`.
+
+## Security
+
+- Passwords are encrypted at rest with **Windows DPAPI** (`CurrentUser` scope) via `System.Security.Cryptography.ProtectedData`.
+- Only the same Windows user profile that saved the database can decrypt passwords.
+- Do not commit real credentials; use the sample CSV pattern for testing.
+
+## SMB library choice
+
+This app uses **`WNetAddConnection2` (Windows MPR)** plus standard **UNC paths** (`\\server\share\...`) and `Directory`/`FileInfo` for listing.
+
+| Approach | Why we chose / didn’t |
+|----------|------------------------|
+| **WNet + UNC (selected)** | Native Windows SMB stack, NTLM with per-host domain/user/password, works with existing shares and ACLs, no extra native deps, simple folder listing. |
+| **SMBLibrary (not used in v1)** | Pure managed and cross-platform, but heavier integration for v1, another dependency surface, and you still need solid Windows testing for a Win11 fleet tool. |
+
+Alternative considered: map a drive letter — rejected to avoid letter exhaustion across ~35 hosts; temporary UNC connections are enough for v1.
+
+## Solution layout
+
+```text
+SmbFleetBrowser.sln
+src/SmbFleetBrowser/
+  Data/           SQLite host repository
+  Models/
+  Services/       DPAPI, CSV import, SMB (Windows WNet)
+  ViewModels/     CommunityToolkit.Mvvm
+  Views/          Main window + host editor
+samples/
+  hosts.sample.csv
+```
+
+## v1 scope
+
+Included: host CRUD, CSV import, sidebar status, connect/browse/disconnect, auth and unreachable errors in the status bar.
+
+Not included: copy/move/delete across hosts, cross-host search, Windows service.
+
+## License
+
+Private repository — use internally unless otherwise specified.

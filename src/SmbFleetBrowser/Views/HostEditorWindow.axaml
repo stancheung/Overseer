@@ -1,0 +1,44 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:SmbFleetBrowser.ViewModels"
+        xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+        xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+        mc:Ignorable="d"
+        d:DesignWidth="420"
+        d:DesignHeight="520"
+        x:Class="SmbFleetBrowser.Views.HostEditorWindow"
+        x:DataType="vm:HostEditorViewModel"
+        Width="420"
+        Height="520"
+        WindowStartupLocation="CenterOwner"
+        Title="{Binding WindowTitle}">
+
+    <Border Padding="16">
+        <StackPanel Spacing="10">
+            <TextBlock Text="{Binding ValidationMessage}" Foreground="DarkRed" TextWrapping="Wrap" />
+
+            <TextBlock Text="IP address" />
+            <TextBox Text="{Binding IpAddress}" PlaceholderText="192.168.1.10" />
+
+            <TextBlock Text="Display name (optional)" />
+            <TextBox Text="{Binding DisplayName}" PlaceholderText="Workstation 01" />
+
+            <TextBlock Text="Username" />
+            <TextBox Text="{Binding Username}" PlaceholderText="svc_smb" />
+
+            <TextBlock Text="Domain (optional)" />
+            <TextBox Text="{Binding Domain}" PlaceholderText="CORP" />
+
+            <TextBlock Text="Password" />
+            <TextBox Text="{Binding Password}" PasswordChar="•" />
+
+            <TextBlock Text="Share path" />
+            <TextBox Text="{Binding SharePath}" PlaceholderText="Data or Data\Reports" />
+
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8" Margin="0,12,0,0">
+                <Button Name="CancelButton" Content="Cancel" Width="90" />
+                <Button Name="SaveButton" Content="Save" Width="90" Classes="accent" />
+            </StackPanel>
+        </StackPanel>
+    </Border>
+</Window>

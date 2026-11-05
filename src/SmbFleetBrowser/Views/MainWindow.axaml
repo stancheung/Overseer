@@ -1,0 +1,82 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:SmbFleetBrowser.ViewModels"
+        xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+        xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+        mc:Ignorable="d"
+        d:DesignWidth="1200"
+        d:DesignHeight="720"
+        x:Class="SmbFleetBrowser.Views.MainWindow"
+        x:DataType="vm:MainViewModel"
+        Icon="/Assets/avalonia-logo.ico"
+        Title="SMB Fleet Browser"
+        Width="1200"
+        Height="720">
+
+    <Grid RowDefinitions="Auto,*,Auto">
+        <Border Grid.Row="0" Background="#1e293b" Padding="12,8">
+            <TextBlock Text="SMB Fleet Browser" Foreground="White" FontSize="18" FontWeight="SemiBold" />
+        </Border>
+
+        <Grid Grid.Row="1" ColumnDefinitions="280,*">
+            <!-- Host sidebar -->
+            <DockPanel Grid.Column="0" LastChildFill="True">
+                <StackPanel DockPanel.Dock="Top" Spacing="6" Margin="8,8,8,4">
+                    <TextBlock Text="Hosts" FontWeight="SemiBold" />
+                    <WrapPanel Orientation="Horizontal">
+                        <Button Content="Add" Command="{Binding AddHostCommand}" Margin="0,0,4,4" />
+                        <Button Content="Edit" Command="{Binding EditHostCommand}" Margin="0,0,4,4" />
+                        <Button Content="Delete" Command="{Binding DeleteHostCommand}" Margin="0,0,4,4" />
+                        <Button Content="Import CSV" Command="{Binding ImportCsvCommand}" Margin="0,0,4,4" />
+                        <Button Content="Refresh" Command="{Binding RefreshAllCommand}" Margin="0,0,4,4" />
+                        <Button Content="Disconnect" Command="{Binding DisconnectCommand}" Margin="0,0,4,4" />
+                    </WrapPanel>
+                </StackPanel>
+
+                <ListBox ItemsSource="{Binding Hosts}"
+                         SelectedItem="{Binding SelectedHost}"
+                         Margin="8,0,8,8">
+                    <ListBox.ItemTemplate>
+                        <DataTemplate x:DataType="vm:HostListItemViewModel">
+                            <StackPanel Spacing="2" Margin="0,4">
+                                <TextBlock Text="{Binding Title}" FontWeight="SemiBold" />
+                                <TextBlock Text="{Binding StatusText}" Opacity="0.75" FontSize="12" />
+                            </StackPanel>
+                        </DataTemplate>
+                    </ListBox.ItemTemplate>
+                </ListBox>
+            </DockPanel>
+
+            <Grid Grid.Column="1" RowDefinitions="Auto,Auto,*" Margin="8">
+                <TextBlock Grid.Row="0" Text="{Binding StatusMessage}" TextWrapping="Wrap" Margin="0,0,0,8" />
+
+                <StackPanel Grid.Row="1" Orientation="Horizontal" Spacing="8" Margin="0,0,0,8">
+                    <Button Content="Up" Command="{Binding NavigateUpCommand}" />
+                    <TextBlock Text="{Binding Breadcrumb}" VerticalAlignment="Center" TextWrapping="Wrap" Opacity="0.85" />
+                </StackPanel>
+
+                <DataGrid Grid.Row="2"
+                          ItemsSource="{Binding Files}"
+                          SelectedItem="{Binding SelectedFile}"
+                          IsReadOnly="True"
+                          AutoGenerateColumns="False"
+                          CanUserReorderColumns="False"
+                          CanUserResizeColumns="True"
+                          DoubleTapped="OnFilesDoubleTapped"
+                          GridLinesVisibility="Horizontal">
+                    <DataGrid.Columns>
+                        <DataGridTextColumn Header="Name" Binding="{Binding Name}" Width="*" />
+                        <DataGridTextColumn Header="Type" Binding="{Binding TypeLabel}" Width="80" />
+                        <DataGridTextColumn Header="Size" Binding="{Binding SizeDisplay}" Width="100" />
+                        <DataGridTextColumn Header="Modified" Binding="{Binding ModifiedDisplay}" Width="160" />
+                    </DataGrid.Columns>
+                </DataGrid>
+            </Grid>
+        </Grid>
+
+        <Border Grid.Row="2" Background="#f1f5f9" Padding="8,4">
+            <TextBlock Opacity="0.8" FontSize="12"
+                       Text="Requires TCP 445 to target hosts. Credentials stored in SQLite with DPAPI on Windows." />
+        </Border>
+    </Grid>
+</Window>
