@@ -23,6 +23,7 @@ public partial class MainWindow : Window
         vm.RequestHostEditor += ShowHostEditorAsync;
         vm.RequestCsvFile += PickCsvFileAsync;
         vm.RequestUploadFiles += PickUploadFilesAsync;
+        vm.RequestUploadFolder += PickUploadFolderAsync;
         vm.RequestConfirm += ConfirmAsync;
         _ = vm.RefreshAllCommand.ExecuteAsync(null);
     }
@@ -43,6 +44,17 @@ public partial class MainWindow : Window
             .ToList();
 
         return paths.Count == 0 ? null : paths;
+    }
+
+    private async Task<string?> PickUploadFolderAsync()
+    {
+        var folders = await StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions
+        {
+            Title = "Upload folder to this location",
+            AllowMultiple = false
+        });
+
+        return folders.Count == 0 ? null : folders[0].TryGetLocalPath();
     }
 
     private async Task<bool> ConfirmAsync(string title, string message)

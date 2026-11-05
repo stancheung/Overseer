@@ -21,6 +21,9 @@ public sealed class UnsupportedSmbConnectionService : ISmbConnectionService
     public Task UploadFileAsync(string localFilePath, string destinationDirectoryUnc, bool overwrite = false, CancellationToken cancellationToken = default) =>
         Task.FromException(new PlatformNotSupportedException("SMB uploads require Windows."));
 
+    public Task UploadDirectoryAsync(string localDirectoryPath, string destinationDirectoryUnc, bool overwrite = false, CancellationToken cancellationToken = default) =>
+        Task.FromException(new PlatformNotSupportedException("SMB uploads require Windows."));
+
     public Task DeleteEntryAsync(SmbFileEntry entry, bool recursive = false, CancellationToken cancellationToken = default) =>
         Task.FromException(new PlatformNotSupportedException("SMB deletes require Windows."));
 

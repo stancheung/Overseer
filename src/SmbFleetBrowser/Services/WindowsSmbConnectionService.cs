@@ -111,6 +111,49 @@ public sealed class WindowsSmbConnectionService : ISmbConnectionService
         return Task.CompletedTask;
     }
 
+    public Task UploadDirectoryAsync(string localDirectoryPath, string destinationDirectoryUnc, bool overwrite = false, CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        var source = new DirectoryInfo(localDirectoryPath);
+        if (!source.Exists)
+        {
+            throw new DirectoryNotFoundException($"Local folder not found: {localDirectoryPath}");
+        }
+
+        if (!Directory.Exists(destinationDirectoryUnc))
+        {
+            throw new DirectoryNotFoundException($"Destination folder not found: {destinationDirectoryUnc}");
+        }
+
+        var target = Path.Combine(destinationDirectoryUnc, source.Name);
+        if (Directory.Exists(target) && !overwrite)
+        {
+            throw new IOException($"Folder already exists: {target}");
+        }
+
+        CopyDirectory(source.FullName, target, cancellationToken);
+        return Task.CompletedTask;
+    }
+
+    private static void CopyDirectory(string sourceDir, string targetDir, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        Directory.CreateDirectory(targetDir);
+
+        foreach (var file in Directory.EnumerateFiles(sourceDir))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            File.Copy(file, Path.Combine(targetDir, Path.GetFileName(file)), overwrite: true);
+        }
+
+        foreach (var directory in Directory.EnumerateDirectories(sourceDir))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            CopyDirectory(directory, Path.Combine(targetDir, Path.GetFileName(directory)), cancellationToken);
+        }
+    }
+
     public Task DeleteEntryAsync(SmbFileEntry entry, bool recursive = false, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();

@@ -36,7 +36,7 @@ The solution **builds on Linux** (including `-r win-x64`) for CI and cloud agent
 3. **Sidebar** — lists IP (and display name) with reachability (445 probe / connected / auth error).
 4. **Click a host** — connects with that row’s credentials and lists files in the main panel.
 5. **Navigate** — double-click folders; **Up** moves to the parent directory; breadcrumb shows the current UNC path.
-6. **Upload** — pick one or more local files; they are copied into the open folder. Existing files prompt before being replaced.
+6. **Upload** — pick one or more local files and they are copied into the open folder; existing files prompt before being replaced. The folder button copies a whole local folder under its own name, including subfolders, and asks before merging into a folder that already exists.
 7. **Delete** — select a file or folder and press the trash button; a confirmation dialog appears first. Non-empty folders are deleted with their contents after the dialog spells out how many items will go.
 8. **Refresh** — re-probes all hosts and reloads the current folder when connected.
 9. **Disconnect** — closes the SMB session.

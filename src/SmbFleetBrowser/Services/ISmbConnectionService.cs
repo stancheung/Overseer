@@ -13,6 +13,9 @@ public interface ISmbConnectionService
     /// <summary>Copies a local file into a folder on the connected share.</summary>
     Task UploadFileAsync(string localFilePath, string destinationDirectoryUnc, bool overwrite = false, CancellationToken cancellationToken = default);
 
+    /// <summary>Copies a local folder tree into a folder on the connected share, under the folder's own name.</summary>
+    Task UploadDirectoryAsync(string localDirectoryPath, string destinationDirectoryUnc, bool overwrite = false, CancellationToken cancellationToken = default);
+
     /// <summary>Deletes a file, or a folder. Folders require <paramref name="recursive"/> when not empty.</summary>
     Task DeleteEntryAsync(SmbFileEntry entry, bool recursive = false, CancellationToken cancellationToken = default);
 

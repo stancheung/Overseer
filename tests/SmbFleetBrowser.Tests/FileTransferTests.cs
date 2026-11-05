@@ -119,6 +119,60 @@ public class FileTransferTests : IDisposable
     }
 
     [Fact]
+    public async Task UploadDirectory_copies_tree_under_the_folder_name()
+    {
+        var source = Path.Combine(_root, "Photos");
+        var nested = Path.Combine(source, "2026");
+        Directory.CreateDirectory(nested);
+        await File.WriteAllTextAsync(Path.Combine(source, "cover.txt"), "top");
+        await File.WriteAllTextAsync(Path.Combine(nested, "shot.txt"), "nested");
+
+        var destination = Path.Combine(_root, "share");
+        Directory.CreateDirectory(destination);
+
+        var service = new WindowsSmbConnectionService();
+        await service.UploadDirectoryAsync(source, destination);
+
+        Assert.Equal("top", await File.ReadAllTextAsync(Path.Combine(destination, "Photos", "cover.txt")));
+        Assert.Equal("nested", await File.ReadAllTextAsync(Path.Combine(destination, "Photos", "2026", "shot.txt")));
+    }
+
+    [Fact]
+    public async Task UploadDirectory_refuses_existing_folder_without_overwrite()
+    {
+        var source = Path.Combine(_root, "Photos");
+        Directory.CreateDirectory(source);
+        await File.WriteAllTextAsync(Path.Combine(source, "new.txt"), "new");
+
+        var destination = Path.Combine(_root, "share");
+        Directory.CreateDirectory(Path.Combine(destination, "Photos"));
+        await File.WriteAllTextAsync(Path.Combine(destination, "Photos", "existing.txt"), "keep");
+
+        var service = new WindowsSmbConnectionService();
+
+        await Assert.ThrowsAsync<IOException>(() => service.UploadDirectoryAsync(source, destination));
+        Assert.False(File.Exists(Path.Combine(destination, "Photos", "new.txt")));
+    }
+
+    [Fact]
+    public async Task UploadDirectory_merges_when_overwrite_requested()
+    {
+        var source = Path.Combine(_root, "Photos");
+        Directory.CreateDirectory(source);
+        await File.WriteAllTextAsync(Path.Combine(source, "new.txt"), "new");
+
+        var destination = Path.Combine(_root, "share");
+        Directory.CreateDirectory(Path.Combine(destination, "Photos"));
+        await File.WriteAllTextAsync(Path.Combine(destination, "Photos", "existing.txt"), "keep");
+
+        var service = new WindowsSmbConnectionService();
+        await service.UploadDirectoryAsync(source, destination, overwrite: true);
+
+        Assert.Equal("new", await File.ReadAllTextAsync(Path.Combine(destination, "Photos", "new.txt")));
+        Assert.Equal("keep", await File.ReadAllTextAsync(Path.Combine(destination, "Photos", "existing.txt")));
+    }
+
+    [Fact]
     public async Task Exists_reports_files_and_directories()
     {
         var file = Path.Combine(_root, "present.txt");

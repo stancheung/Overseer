@@ -57,6 +57,7 @@ public partial class MainViewModel : ViewModelBase
     public event Func<HostEditorViewModel, Task<bool>>? RequestHostEditor;
     public event Func<Task<string?>>? RequestCsvFile;
     public event Func<Task<IReadOnlyList<string>?>>? RequestUploadFiles;
+    public event Func<Task<string?>>? RequestUploadFolder;
     public event Func<string, string, Task<bool>>? RequestConfirm;
 
     partial void OnSelectedHostChanged(HostListItemViewModel? value)
@@ -379,6 +380,62 @@ public partial class MainViewModel : ViewModelBase
         }
 
         StatusMessage = BuildUploadSummary(uploaded, skipped, failures);
+    }
+
+    [RelayCommand]
+    private async Task UploadFolderAsync()
+    {
+        if (_currentDirectoryUnc is null)
+        {
+            StatusMessage = "Connect to a host before uploading.";
+            return;
+        }
+
+        if (RequestUploadFolder is null)
+        {
+            StatusMessage = "Folder picker is not available.";
+            return;
+        }
+
+        var path = await RequestUploadFolder();
+        if (string.IsNullOrWhiteSpace(path))
+        {
+            return;
+        }
+
+        var folder = _currentDirectoryUnc;
+        var folderName = Path.GetFileName(path.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
+        if (string.IsNullOrWhiteSpace(folderName))
+        {
+            StatusMessage = "Could not determine the folder name.";
+            return;
+        }
+
+        try
+        {
+            var destination = UncPathBuilder.CombineUnc(folder, folderName);
+            if (await _smb.ExistsAsync(destination))
+            {
+                var merge = RequestConfirm is not null
+                            && await RequestConfirm(
+                                "Folder already exists?",
+                                $"\"{folderName}\" already exists in this folder. Merge the upload into it? Files with the same name will be replaced.");
+
+                if (!merge)
+                {
+                    StatusMessage = "Folder upload cancelled.";
+                    return;
+                }
+            }
+
+            await RunBusyAsync(ct => _smb.UploadDirectoryAsync(path, folder, overwrite: true, ct));
+            await ReloadDirectoryAsync();
+            StatusMessage = $"Uploaded folder \"{folderName}\".";
+        }
+        catch (Exception ex)
+        {
+            StatusMessage = $"Folder upload failed: {ex.Message}";
+        }
     }
 
     [RelayCommand]

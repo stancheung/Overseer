@@ -145,6 +145,9 @@ public class DeleteEntryViewModelTests : IDisposable
         public Task UploadFileAsync(string localFilePath, string destinationDirectoryUnc, bool overwrite = false, CancellationToken cancellationToken = default) =>
             Task.CompletedTask;
 
+        public Task UploadDirectoryAsync(string localDirectoryPath, string destinationDirectoryUnc, bool overwrite = false, CancellationToken cancellationToken = default) =>
+            Task.CompletedTask;
+
         public Task DeleteEntryAsync(SmbFileEntry entry, bool recursive = false, CancellationToken cancellationToken = default)
         {
             Deleted = (entry, recursive);
