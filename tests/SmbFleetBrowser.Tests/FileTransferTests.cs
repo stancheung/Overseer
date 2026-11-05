@@ -102,6 +102,23 @@ public class FileTransferTests : IDisposable
     }
 
     [Fact]
+    public async Task DeleteEntry_removes_folder_recursively_when_requested()
+    {
+        var dir = Path.Combine(_root, "folder");
+        var nested = Path.Combine(dir, "nested");
+        Directory.CreateDirectory(nested);
+        await File.WriteAllTextAsync(Path.Combine(dir, "a.txt"), "x");
+        await File.WriteAllTextAsync(Path.Combine(nested, "b.txt"), "x");
+
+        var service = new WindowsSmbConnectionService();
+        await service.DeleteEntryAsync(
+            new SmbFileEntry { Name = "folder", FullPath = dir, IsDirectory = true },
+            recursive: true);
+
+        Assert.False(Directory.Exists(dir));
+    }
+
+    [Fact]
     public async Task Exists_reports_files_and_directories()
     {
         var file = Path.Combine(_root, "present.txt");

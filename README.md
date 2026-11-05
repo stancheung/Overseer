@@ -37,7 +37,7 @@ The solution **builds on Linux** (including `-r win-x64`) for CI and cloud agent
 4. **Click a host** — connects with that row’s credentials and lists files in the main panel.
 5. **Navigate** — double-click folders; **Up** moves to the parent directory; breadcrumb shows the current UNC path.
 6. **Upload** — pick one or more local files; they are copied into the open folder. Existing files prompt before being replaced.
-7. **Delete** — select a file (or an empty folder) and press the trash button; a confirmation dialog appears first.
+7. **Delete** — select a file or folder and press the trash button; a confirmation dialog appears first. Non-empty folders are deleted with their contents after the dialog spells out how many items will go.
 8. **Refresh** — re-probes all hosts and reloads the current folder when connected.
 9. **Disconnect** — closes the SMB session.
 
@@ -107,9 +107,9 @@ samples/
 
 ## v1 scope
 
-Included: host CRUD, CSV import, sidebar status, connect/browse/disconnect, upload into the open folder, delete file or empty folder (with confirmation).
+Included: host CRUD, CSV import, sidebar status, connect/browse/disconnect, upload into the open folder, delete file or folder with contents (confirmation spells out the item count).
 
-Not included: copy/move between hosts, recursive folder delete, cross-host search, Windows service.
+Not included: copy/move between hosts, cross-host search, Windows service.
 
 ## License
 

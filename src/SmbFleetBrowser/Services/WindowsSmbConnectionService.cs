@@ -111,7 +111,7 @@ public sealed class WindowsSmbConnectionService : ISmbConnectionService
         return Task.CompletedTask;
     }
 
-    public Task DeleteEntryAsync(SmbFileEntry entry, CancellationToken cancellationToken = default)
+    public Task DeleteEntryAsync(SmbFileEntry entry, bool recursive = false, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
 
@@ -122,8 +122,8 @@ public sealed class WindowsSmbConnectionService : ISmbConnectionService
                 throw new DirectoryNotFoundException($"Folder not found: {entry.FullPath}");
             }
 
-            // Non-recursive on purpose: deleting a populated folder fails loudly instead of wiping it silently.
-            Directory.Delete(entry.FullPath, recursive: false);
+            // Recursive only when the caller has explicitly confirmed deleting the contents.
+            Directory.Delete(entry.FullPath, recursive: recursive);
         }
         else
         {

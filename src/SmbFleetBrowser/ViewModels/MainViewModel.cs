@@ -398,9 +398,32 @@ public partial class MainViewModel : ViewModelBase
         }
 
         var title = entry.IsDirectory ? "Delete folder?" : "Delete file?";
-        var confirmed = await RequestConfirm(
-            title,
-            $"\"{entry.Name}\" will be permanently deleted from this share. This cannot be undone.");
+        var recursive = false;
+        var detail = $"\"{entry.Name}\" will be permanently deleted from this share.";
+
+        if (entry.IsDirectory)
+        {
+            try
+            {
+                var children = await _smb.ListDirectoryAsync(entry.FullPath);
+                if (children.Count > 0)
+                {
+                    recursive = true;
+                    detail = $"\"{entry.Name}\" contains {children.Count} item(s). The folder and everything inside it will be permanently deleted from this share.";
+                }
+                else
+                {
+                    detail = $"The empty folder \"{entry.Name}\" will be deleted from this share.";
+                }
+            }
+            catch (Exception ex)
+            {
+                StatusMessage = $"Could not inspect folder: {ex.Message}";
+                return;
+            }
+        }
+
+        var confirmed = await RequestConfirm(title, $"{detail} This cannot be undone.");
 
         if (!confirmed)
         {
@@ -410,10 +433,12 @@ public partial class MainViewModel : ViewModelBase
 
         try
         {
-            await _smb.DeleteEntryAsync(entry.ToEntry());
+            await RunBusyAsync(ct => _smb.DeleteEntryAsync(entry.ToEntry(), recursive, ct));
             SelectedFile = null;
             await ReloadDirectoryAsync();
-            StatusMessage = $"Deleted \"{entry.Name}\".";
+            StatusMessage = recursive
+                ? $"Deleted \"{entry.Name}\" and its contents."
+                : $"Deleted \"{entry.Name}\".";
         }
         catch (Exception ex)
         {
