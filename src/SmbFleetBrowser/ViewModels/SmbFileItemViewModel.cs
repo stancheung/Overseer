@@ -38,6 +38,15 @@ public partial class SmbFileItemViewModel : ViewModelBase
         ModifiedUtc = entry.ModifiedUtc
     };
 
+    public SmbFileEntry ToEntry() => new()
+    {
+        Name = Name,
+        FullPath = FullPath,
+        IsDirectory = IsDirectory,
+        SizeBytes = SizeBytes,
+        ModifiedUtc = ModifiedUtc
+    };
+
     private static string FormatSize(long bytes)
     {
         string[] units = ["B", "KB", "MB", "GB", "TB"];

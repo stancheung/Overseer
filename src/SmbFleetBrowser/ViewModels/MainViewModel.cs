@@ -56,6 +56,8 @@ public partial class MainViewModel : ViewModelBase
 
     public event Func<HostEditorViewModel, Task<bool>>? RequestHostEditor;
     public event Func<Task<string?>>? RequestCsvFile;
+    public event Func<Task<IReadOnlyList<string>?>>? RequestUploadFiles;
+    public event Func<string, string, Task<bool>>? RequestConfirm;
 
     partial void OnSelectedHostChanged(HostListItemViewModel? value)
     {
@@ -304,6 +306,142 @@ public partial class MainViewModel : ViewModelBase
         SelectedFile = entry;
         _currentDirectoryUnc = entry.FullPath;
         await ReloadDirectoryAsync();
+    }
+
+    [RelayCommand]
+    private async Task UploadFilesAsync()
+    {
+        if (_currentDirectoryUnc is null)
+        {
+            StatusMessage = "Connect to a host before uploading.";
+            return;
+        }
+
+        if (RequestUploadFiles is null)
+        {
+            StatusMessage = "File picker is not available.";
+            return;
+        }
+
+        var paths = await RequestUploadFiles();
+        if (paths is null || paths.Count == 0)
+        {
+            return;
+        }
+
+        var folder = _currentDirectoryUnc;
+        var uploaded = 0;
+        var skipped = 0;
+        var failures = new List<string>();
+
+        try
+        {
+            await RunBusyAsync(async ct =>
+            {
+                foreach (var path in paths)
+                {
+                    try
+                    {
+                        var destination = UncPathBuilder.CombineFile(folder, path);
+                        if (await _smb.ExistsAsync(destination, ct))
+                        {
+                            var replace = RequestConfirm is not null
+                                          && await RequestConfirm(
+                                              "Replace existing file?",
+                                              $"\"{Path.GetFileName(path)}\" already exists in this folder. Replace it?");
+
+                            if (!replace)
+                            {
+                                skipped++;
+                                continue;
+                            }
+                        }
+
+                        await _smb.UploadFileAsync(path, folder, overwrite: true, ct);
+                        uploaded++;
+                    }
+                    catch (Exception ex)
+                    {
+                        failures.Add($"{Path.GetFileName(path)}: {ex.Message}");
+                    }
+                }
+            });
+        }
+        catch (Exception ex)
+        {
+            StatusMessage = $"Upload failed: {ex.Message}";
+            return;
+        }
+
+        if (uploaded > 0)
+        {
+            await ReloadDirectoryAsync();
+        }
+
+        StatusMessage = BuildUploadSummary(uploaded, skipped, failures);
+    }
+
+    [RelayCommand]
+    private async Task DeleteSelectedEntryAsync()
+    {
+        var entry = SelectedFile;
+        if (entry is null)
+        {
+            StatusMessage = "Select a file or folder to delete.";
+            return;
+        }
+
+        if (RequestConfirm is null)
+        {
+            StatusMessage = "Confirmation is not available.";
+            return;
+        }
+
+        var title = entry.IsDirectory ? "Delete folder?" : "Delete file?";
+        var confirmed = await RequestConfirm(
+            title,
+            $"\"{entry.Name}\" will be permanently deleted from this share. This cannot be undone.");
+
+        if (!confirmed)
+        {
+            StatusMessage = "Delete cancelled.";
+            return;
+        }
+
+        try
+        {
+            await _smb.DeleteEntryAsync(entry.ToEntry());
+            SelectedFile = null;
+            await ReloadDirectoryAsync();
+            StatusMessage = $"Deleted \"{entry.Name}\".";
+        }
+        catch (Exception ex)
+        {
+            StatusMessage = $"Delete failed: {ex.Message}";
+        }
+    }
+
+    private static string BuildUploadSummary(int uploaded, int skipped, IReadOnlyList<string> failures)
+    {
+        var parts = new List<string>();
+        if (uploaded > 0)
+        {
+            parts.Add($"uploaded {uploaded} file(s)");
+        }
+
+        if (skipped > 0)
+        {
+            parts.Add($"skipped {skipped} existing");
+        }
+
+        if (failures.Count > 0)
+        {
+            parts.Add($"{failures.Count} failed ({failures[0]})");
+        }
+
+        return parts.Count == 0
+            ? "No files uploaded."
+            : char.ToUpperInvariant(parts[0][0]) + string.Join(" · ", parts).Substring(1) + ".";
     }
 
     private async Task ConnectToHostAsync(HostListItemViewModel hostItem)

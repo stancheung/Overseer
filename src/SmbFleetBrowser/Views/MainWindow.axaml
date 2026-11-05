@@ -160,7 +160,7 @@
                         BorderThickness="1" CornerRadius="8"
                         BoxShadow="0 1 2 0 #0D000000"
                         Padding="4">
-                    <Grid ColumnDefinitions="Auto,*,Auto">
+                    <Grid ColumnDefinitions="Auto,*,Auto,Auto,Auto">
                         <Button Classes="icon" Content="&#xE74A;" Command="{Binding NavigateUpCommand}"
                                 ToolTip.Tip="Up one folder" />
                         <TextBlock Grid.Column="1" Text="{Binding Breadcrumb}"
@@ -168,7 +168,13 @@
                                    FontSize="12" Foreground="{DynamicResource Text2}"
                                    VerticalAlignment="Center" Margin="8,0"
                                    TextTrimming="CharacterEllipsis" />
-                        <TextBlock Grid.Column="2" Text="{Binding FileCountLabel}"
+                        <Button Grid.Column="2" Classes="icon" Content="&#xE898;"
+                                Command="{Binding UploadFilesCommand}"
+                                ToolTip.Tip="Upload files to this folder" />
+                        <Button Grid.Column="3" Classes="icon" Content="&#xE74D;"
+                                Command="{Binding DeleteSelectedEntryCommand}"
+                                ToolTip.Tip="Delete selected item" />
+                        <TextBlock Grid.Column="4" Text="{Binding FileCountLabel}"
                                    FontSize="12" Foreground="{DynamicResource Text3}"
                                    VerticalAlignment="Center" Margin="8,0,10,0" />
                     </Grid>
