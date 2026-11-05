@@ -36,8 +36,10 @@ The solution **builds on Linux** (including `-r win-x64`) for CI and cloud agent
 3. **Sidebar** — lists IP (and display name) with reachability (445 probe / connected / auth error).
 4. **Click a host** — connects with that row’s credentials and lists files in the main panel.
 5. **Navigate** — double-click folders; **Up** moves to the parent directory; breadcrumb shows the current UNC path.
-6. **Refresh** — re-probes all hosts and reloads the current folder when connected.
-7. **Disconnect** — closes the SMB session.
+6. **Upload** — pick one or more local files; they are copied into the open folder. Existing files prompt before being replaced.
+7. **Delete** — select a file (or an empty folder) and press the trash button; a confirmation dialog appears first.
+8. **Refresh** — re-probes all hosts and reloads the current folder when connected.
+9. **Disconnect** — closes the SMB session.
 
 Share path format:
 
@@ -105,9 +107,9 @@ samples/
 
 ## v1 scope
 
-Included: host CRUD, CSV import, sidebar status, connect/browse/disconnect, auth and unreachable errors in the status bar.
+Included: host CRUD, CSV import, sidebar status, connect/browse/disconnect, upload into the open folder, delete file or empty folder (with confirmation).
 
-Not included: copy/move/delete across hosts, cross-host search, Windows service.
+Not included: copy/move between hosts, recursive folder delete, cross-host search, Windows service.
 
 ## License
 

@@ -28,4 +28,16 @@ public static class UncPathBuilder
 
         return Path.Combine(uncRoot, relativePath.Replace('/', '\\'));
     }
+
+    /// <summary>Joins a folder UNC path with a local file path's file name.</summary>
+    public static string CombineFile(string directoryUncPath, string localFilePath)
+    {
+        var fileName = Path.GetFileName(localFilePath);
+        if (string.IsNullOrWhiteSpace(fileName))
+        {
+            throw new ArgumentException("A local file path is required.", nameof(localFilePath));
+        }
+
+        return Path.Combine(directoryUncPath, fileName);
+    }
 }

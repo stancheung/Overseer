@@ -121,6 +121,21 @@
             <Setter Property="Background" Value="{DynamicResource AccentPressed}" />
         </Style>
 
+        <Style Selector="Button.danger">
+            <Setter Property="Background" Value="{DynamicResource Critical}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource Critical}" />
+            <Setter Property="Foreground" Value="White" />
+        </Style>
+
+        <Style Selector="Button.danger:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="#A4262C" />
+            <Setter Property="BorderBrush" Value="#A4262C" />
+        </Style>
+
+        <Style Selector="Button.danger:pointerover">
+            <Setter Property="Foreground" Value="White" />
+        </Style>
+
         <!-- icon-only command button -->
         <Style Selector="Button.icon">
             <Setter Property="Width" Value="32" />

@@ -9,4 +9,13 @@ public interface ISmbConnectionService
     bool IsConnected { get; }
     string? ConnectedUncRoot { get; }
     Task<IReadOnlyList<SmbFileEntry>> ListDirectoryAsync(string directoryUncPath, CancellationToken cancellationToken = default);
+
+    /// <summary>Copies a local file into a folder on the connected share.</summary>
+    Task UploadFileAsync(string localFilePath, string destinationDirectoryUnc, bool overwrite = false, CancellationToken cancellationToken = default);
+
+    /// <summary>Deletes a file, or an empty folder, on the connected share.</summary>
+    Task DeleteEntryAsync(SmbFileEntry entry, CancellationToken cancellationToken = default);
+
+    /// <summary>True when the UNC path exists on the connected share.</summary>
+    Task<bool> ExistsAsync(string uncPath, CancellationToken cancellationToken = default);
 }

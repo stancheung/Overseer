@@ -22,7 +22,37 @@ public partial class MainWindow : Window
 
         vm.RequestHostEditor += ShowHostEditorAsync;
         vm.RequestCsvFile += PickCsvFileAsync;
+        vm.RequestUploadFiles += PickUploadFilesAsync;
+        vm.RequestConfirm += ConfirmAsync;
         _ = vm.RefreshAllCommand.ExecuteAsync(null);
+    }
+
+    private async Task<IReadOnlyList<string>?> PickUploadFilesAsync()
+    {
+        var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+        {
+            Title = "Upload to current folder",
+            AllowMultiple = true,
+            FileTypeFilter = [FilePickerFileTypes.All]
+        });
+
+        var paths = files
+            .Select(f => f.TryGetLocalPath())
+            .Where(p => !string.IsNullOrWhiteSpace(p))
+            .Select(p => p!)
+            .ToList();
+
+        return paths.Count == 0 ? null : paths;
+    }
+
+    private async Task<bool> ConfirmAsync(string title, string message)
+    {
+        var dialog = new ConfirmWindow(title, message)
+        {
+            WindowStartupLocation = WindowStartupLocation.CenterOwner
+        };
+
+        return await dialog.ShowDialog<bool>(this);
     }
 
     private async Task<bool> ShowHostEditorAsync(HostEditorViewModel editor)

@@ -92,6 +92,58 @@ public sealed class WindowsSmbConnectionService : ISmbConnectionService
         return Task.FromResult<IReadOnlyList<SmbFileEntry>>(entries.OrderByDescending(e => e.IsDirectory).ThenBy(e => e.Name, StringComparer.OrdinalIgnoreCase).ToList());
     }
 
+    public Task UploadFileAsync(string localFilePath, string destinationDirectoryUnc, bool overwrite = false, CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        if (!File.Exists(localFilePath))
+        {
+            throw new FileNotFoundException($"Local file not found: {localFilePath}", localFilePath);
+        }
+
+        if (!Directory.Exists(destinationDirectoryUnc))
+        {
+            throw new DirectoryNotFoundException($"Destination folder not found: {destinationDirectoryUnc}");
+        }
+
+        var destination = Path.Combine(destinationDirectoryUnc, Path.GetFileName(localFilePath));
+        File.Copy(localFilePath, destination, overwrite);
+        return Task.CompletedTask;
+    }
+
+    public Task DeleteEntryAsync(SmbFileEntry entry, CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        if (entry.IsDirectory)
+        {
+            if (!Directory.Exists(entry.FullPath))
+            {
+                throw new DirectoryNotFoundException($"Folder not found: {entry.FullPath}");
+            }
+
+            // Non-recursive on purpose: deleting a populated folder fails loudly instead of wiping it silently.
+            Directory.Delete(entry.FullPath, recursive: false);
+        }
+        else
+        {
+            if (!File.Exists(entry.FullPath))
+            {
+                throw new FileNotFoundException($"File not found: {entry.FullPath}", entry.FullPath);
+            }
+
+            File.Delete(entry.FullPath);
+        }
+
+        return Task.CompletedTask;
+    }
+
+    public Task<bool> ExistsAsync(string uncPath, CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        return Task.FromResult(File.Exists(uncPath) || Directory.Exists(uncPath));
+    }
+
     private void DisconnectInternal()
     {
         if (_connectedResource is null)
