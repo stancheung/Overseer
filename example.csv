@@ -1,0 +1,6 @@
+ip,username,password,share_path,display_name,domain
+192.168.10.11,fleet_user,ExamplePass-NotReal-01,Data,WS-PC-011,CORP
+192.168.10.12,fleet_user,ExamplePass-NotReal-02,Data\Reports,WS-PC-012,CORP
+192.168.10.13,fleet_user,ExamplePass-NotReal-03,Data,WS-PC-013,CORP
+192.168.10.50,admin_svc,ExamplePass-NotReal-04,Shared,FILE-SERVER,CORP
+192.168.10.51,admin_svc,ExamplePass-NotReal-05,Backups,NAS-01,
