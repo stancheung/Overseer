@@ -4,41 +4,97 @@
         xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
         mc:Ignorable="d"
-        d:DesignWidth="420"
-        d:DesignHeight="520"
+        d:DesignWidth="480"
+        d:DesignHeight="640"
         x:Class="SmbFleetBrowser.Views.HostEditorWindow"
         x:DataType="vm:HostEditorViewModel"
-        Width="420"
-        Height="520"
+        Width="480"
+        Height="640"
+        MinWidth="440"
+        MinHeight="560"
         WindowStartupLocation="CenterOwner"
+        Background="{DynamicResource BgWindow}"
         Title="{Binding WindowTitle}">
 
-    <Border Padding="16">
-        <StackPanel Spacing="10">
-            <TextBlock Text="{Binding ValidationMessage}" Foreground="DarkRed" TextWrapping="Wrap" />
+    <Grid RowDefinitions="Auto,*,Auto">
 
-            <TextBlock Text="IP address" />
-            <TextBox Text="{Binding IpAddress}" PlaceholderText="192.168.1.10" />
-
-            <TextBlock Text="Display name (optional)" />
-            <TextBox Text="{Binding DisplayName}" PlaceholderText="Workstation 01" />
-
-            <TextBlock Text="Username" />
-            <TextBox Text="{Binding Username}" PlaceholderText="svc_smb" />
-
-            <TextBlock Text="Domain (optional)" />
-            <TextBox Text="{Binding Domain}" PlaceholderText="CORP" />
-
-            <TextBlock Text="Password" />
-            <TextBox Text="{Binding Password}" PasswordChar="•" />
-
-            <TextBlock Text="Share path" />
-            <TextBox Text="{Binding SharePath}" PlaceholderText="Data or Data\Reports" />
-
-            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8" Margin="0,12,0,0">
-                <Button Name="CancelButton" Content="Cancel" Width="90" />
-                <Button Name="SaveButton" Content="Save" Width="90" Classes="accent" />
+        <Border Grid.Row="0" Background="{DynamicResource BgCard}"
+                BorderBrush="{DynamicResource Line}" BorderThickness="0,0,0,1"
+                Padding="24,18">
+            <StackPanel Spacing="2">
+                <TextBlock Text="Host details" FontFamily="Segoe UI Variable Display, Segoe UI"
+                           FontWeight="SemiBold" FontSize="19"
+                           Foreground="{DynamicResource Text1}" />
+                <TextBlock Text="Saved locally and encrypted with DPAPI for the current Windows user."
+                           FontSize="12" Foreground="{DynamicResource Text3}" TextWrapping="Wrap" />
             </StackPanel>
-        </StackPanel>
-    </Border>
+        </Border>
+
+        <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
+            <StackPanel Spacing="14" Margin="24,18,24,18">
+
+                <Border IsVisible="{Binding HasValidationMessage}"
+                        Background="{DynamicResource CriticalTint}"
+                        BorderBrush="#F1BBB6" BorderThickness="1"
+                        CornerRadius="4" Padding="12,9">
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <TextBlock Text="&#xE783;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
+                                   FontSize="13" Foreground="{DynamicResource Critical}"
+                                   VerticalAlignment="Center" />
+                        <TextBlock Text="{Binding ValidationMessage}" TextWrapping="Wrap"
+                                   FontSize="13" Foreground="{DynamicResource Critical}"
+                                   VerticalAlignment="Center" />
+                    </StackPanel>
+                </Border>
+
+                <StackPanel Spacing="6">
+                    <TextBlock Text="IP address" FontSize="12" Foreground="{DynamicResource Text2}" />
+                    <TextBox Text="{Binding IpAddress}" PlaceholderText="192.168.1.10" />
+                </StackPanel>
+
+                <StackPanel Spacing="6">
+                    <TextBlock Text="Share path" FontSize="12" Foreground="{DynamicResource Text2}" />
+                    <TextBox Text="{Binding SharePath}" PlaceholderText="Data or Data\Reports" />
+                    <TextBlock Text="Resolves to \\&lt;ip&gt;\&lt;share&gt;" FontSize="11"
+                               Foreground="{DynamicResource Text3}" Margin="1,0,0,0" />
+                </StackPanel>
+
+                <Border Height="1" Background="{DynamicResource Line}" Margin="0,2" />
+
+                <Grid ColumnDefinitions="*,*" ColumnSpacing="12">
+                    <StackPanel Spacing="6">
+                        <TextBlock Text="Username" FontSize="12" Foreground="{DynamicResource Text2}" />
+                        <TextBox Text="{Binding Username}" PlaceholderText="svc_smb" />
+                    </StackPanel>
+                    <StackPanel Grid.Column="1" Spacing="6">
+                        <TextBlock Text="Domain (optional)" FontSize="12" Foreground="{DynamicResource Text2}" />
+                        <TextBox Text="{Binding Domain}" PlaceholderText="CORP" />
+                    </StackPanel>
+                </Grid>
+
+                <StackPanel Spacing="6">
+                    <TextBlock Text="Password" FontSize="12" Foreground="{DynamicResource Text2}" />
+                    <TextBox Text="{Binding Password}" PasswordChar="•" />
+                </StackPanel>
+
+                <Border Height="1" Background="{DynamicResource Line}" Margin="0,2" />
+
+                <StackPanel Spacing="6">
+                    <TextBlock Text="Display name (optional)" FontSize="12" Foreground="{DynamicResource Text2}" />
+                    <TextBox Text="{Binding DisplayName}" PlaceholderText="Workstation 01" />
+                    <TextBlock Text="Shown instead of the IP address in the fleet list." FontSize="11"
+                               Foreground="{DynamicResource Text3}" Margin="1,0,0,0" />
+                </StackPanel>
+            </StackPanel>
+        </ScrollViewer>
+
+        <Border Grid.Row="2" Background="{DynamicResource BgLayer}"
+                BorderBrush="{DynamicResource Line}" BorderThickness="0,1,0,0"
+                Padding="24,14">
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
+                <Button Name="CancelButton" Content="Cancel" Width="92" />
+                <Button Name="SaveButton" Content="Save" Classes="accent" Width="92" />
+            </StackPanel>
+        </Border>
+    </Grid>
 </Window>

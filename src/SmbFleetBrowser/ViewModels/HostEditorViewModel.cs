@@ -27,6 +27,13 @@ public partial class HostEditorViewModel : ViewModelBase
 
     public bool IsEdit { get; init; }
 
+    public bool HasValidationMessage => !string.IsNullOrWhiteSpace(ValidationMessage);
+
+    partial void OnValidationMessageChanged(string? value)
+    {
+        OnPropertyChanged(nameof(HasValidationMessage));
+    }
+
     public string WindowTitle => IsEdit ? "Edit host" : "Add host";
 
     public bool TryValidate(out string? error)

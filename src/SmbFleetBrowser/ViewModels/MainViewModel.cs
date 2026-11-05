@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using System.ComponentModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using SmbFleetBrowser.Data;
@@ -19,6 +20,12 @@ public partial class MainViewModel : ViewModelBase
     {
         _repository = repository;
         _smb = smb;
+        Files.CollectionChanged += (_, _) =>
+        {
+            OnPropertyChanged(nameof(IsEmpty));
+            OnPropertyChanged(nameof(FileCountLabel));
+        };
+        Hosts.CollectionChanged += (_, _) => RaiseFleetStats();
         LoadHosts();
     }
 
@@ -40,6 +47,13 @@ public partial class MainViewModel : ViewModelBase
     [ObservableProperty]
     private bool _isBusy;
 
+    public int TotalHosts => Hosts.Count;
+    public int OnlineCount => Hosts.Count(h => h.Reachability is HostReachability.Online or HostReachability.Connected);
+    public int ConnectedCount => Hosts.Count(h => h.Reachability == HostReachability.Connected);
+    public bool HasNoHosts => Hosts.Count == 0;
+    public bool IsEmpty => Files.Count == 0;
+    public string FileCountLabel => Files.Count == 0 ? "No entries" : $"{Files.Count} entries";
+
     public event Func<HostEditorViewModel, Task<bool>>? RequestHostEditor;
     public event Func<Task<string?>>? RequestCsvFile;
 
@@ -54,29 +68,55 @@ public partial class MainViewModel : ViewModelBase
     [RelayCommand]
     private void LoadHosts()
     {
+        foreach (var existing in Hosts)
+        {
+            existing.PropertyChanged -= OnHostPropertyChanged;
+        }
+
         Hosts.Clear();
         foreach (var record in _repository.GetAll())
         {
-            Hosts.Add(new HostListItemViewModel
+            var item = new HostListItemViewModel
             {
                 Id = record.Id,
                 IpAddress = record.IpAddress,
-                DisplayName = record.DisplayName
-            });
+                DisplayName = record.DisplayName,
+                SharePath = record.SharePath
+            };
+            item.PropertyChanged += OnHostPropertyChanged;
+            Hosts.Add(item);
         }
+
+        RaiseFleetStats();
 
         StatusMessage = Hosts.Count == 0
             ? "No hosts yet. Add one or import CSV."
             : $"{Hosts.Count} host(s) loaded.";
     }
 
+    private void OnHostPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(HostListItemViewModel.Reachability))
+        {
+            RaiseFleetStats();
+        }
+    }
+
+    private void RaiseFleetStats()
+    {
+        OnPropertyChanged(nameof(TotalHosts));
+        OnPropertyChanged(nameof(OnlineCount));
+        OnPropertyChanged(nameof(ConnectedCount));
+        OnPropertyChanged(nameof(HasNoHosts));
+    }
+
     [RelayCommand]
     private async Task RefreshAllAsync()
     {
-        await ProbeAllHostsAsync().ConfigureAwait(false);
+        await ProbeAllHostsAsync();
         if (_connectedHost is not null && _currentDirectoryUnc is not null)
         {
-            await ReloadDirectoryAsync().ConfigureAwait(false);
+            await ReloadDirectoryAsync();
         }
     }
 
@@ -87,14 +127,14 @@ public partial class MainViewModel : ViewModelBase
         {
             await RunBusyAsync(async ct =>
             {
-                await _smb.DisconnectAsync(ct).ConfigureAwait(false);
+                await _smb.DisconnectAsync(ct);
                 _connectedHost = null;
                 _currentDirectoryUnc = null;
                 Files.Clear();
                 Breadcrumb = string.Empty;
                 ResetHostConnectionStates();
                 StatusMessage = "Disconnected.";
-            }).ConfigureAwait(false);
+            });
         }
         catch (Exception ex)
         {
@@ -106,7 +146,7 @@ public partial class MainViewModel : ViewModelBase
     private async Task AddHostAsync()
     {
         var editor = new HostEditorViewModel();
-        if (RequestHostEditor is null || !await RequestHostEditor(editor).ConfigureAwait(false))
+        if (RequestHostEditor is null || !await RequestHostEditor(editor))
         {
             return;
         }
@@ -119,7 +159,7 @@ public partial class MainViewModel : ViewModelBase
 
         _repository.Insert(ToUpsert(editor));
         LoadHosts();
-        await ProbeAllHostsAsync().ConfigureAwait(false);
+        await ProbeAllHostsAsync();
         StatusMessage = "Host added.";
     }
 
@@ -151,7 +191,7 @@ public partial class MainViewModel : ViewModelBase
             Domain = record.Domain
         };
 
-        if (RequestHostEditor is null || !await RequestHostEditor(editor).ConfigureAwait(false))
+        if (RequestHostEditor is null || !await RequestHostEditor(editor))
         {
             return;
         }
@@ -164,7 +204,7 @@ public partial class MainViewModel : ViewModelBase
 
         _repository.Update(record.Id, ToUpsert(editor));
         LoadHosts();
-        await ProbeAllHostsAsync().ConfigureAwait(false);
+        await ProbeAllHostsAsync();
         StatusMessage = "Host updated.";
     }
 
@@ -179,7 +219,7 @@ public partial class MainViewModel : ViewModelBase
 
         if (_connectedHost?.Id == SelectedHost.Id)
         {
-            await DisconnectAsync().ConfigureAwait(false);
+            await DisconnectAsync();
         }
 
         _repository.Delete(SelectedHost.Id);
@@ -197,7 +237,7 @@ public partial class MainViewModel : ViewModelBase
             return;
         }
 
-        var path = await RequestCsvFile().ConfigureAwait(false);
+        var path = await RequestCsvFile();
         if (string.IsNullOrWhiteSpace(path))
         {
             return;
@@ -205,11 +245,11 @@ public partial class MainViewModel : ViewModelBase
 
         try
         {
-            var text = await File.ReadAllTextAsync(path).ConfigureAwait(false);
+            var text = await File.ReadAllTextAsync(path);
             var hosts = CsvHostImporter.Parse(text);
             var count = _repository.ImportMany(hosts);
             LoadHosts();
-            await ProbeAllHostsAsync().ConfigureAwait(false);
+            await ProbeAllHostsAsync();
             StatusMessage = $"Imported {count} host(s) from CSV.";
         }
         catch (Exception ex)
@@ -227,7 +267,7 @@ public partial class MainViewModel : ViewModelBase
         }
 
         _currentDirectoryUnc = SelectedFile.FullPath;
-        await ReloadDirectoryAsync().ConfigureAwait(false);
+        await ReloadDirectoryAsync();
     }
 
     [RelayCommand]
@@ -250,7 +290,7 @@ public partial class MainViewModel : ViewModelBase
         }
 
         _currentDirectoryUnc = parent;
-        await ReloadDirectoryAsync().ConfigureAwait(false);
+        await ReloadDirectoryAsync();
     }
 
     [RelayCommand]
@@ -263,7 +303,7 @@ public partial class MainViewModel : ViewModelBase
 
         SelectedFile = entry;
         _currentDirectoryUnc = entry.FullPath;
-        await ReloadDirectoryAsync().ConfigureAwait(false);
+        await ReloadDirectoryAsync();
     }
 
     private async Task ConnectToHostAsync(HostListItemViewModel hostItem)
@@ -280,10 +320,10 @@ public partial class MainViewModel : ViewModelBase
             await RunBusyAsync(async ct =>
             {
                 StatusMessage = $"Connecting to {record.IpAddress}…";
-                await _smb.DisconnectAsync(ct).ConfigureAwait(false);
+                await _smb.DisconnectAsync(ct);
                 ResetHostConnectionStates();
 
-                await _smb.ConnectAsync(record, ct).ConfigureAwait(false);
+                await _smb.ConnectAsync(record, ct);
                 _connectedHost = record;
 
                 var (shareName, relative) = UncPathBuilder.ParseSharePath(record.SharePath);
@@ -291,9 +331,9 @@ public partial class MainViewModel : ViewModelBase
                 _currentDirectoryUnc = UncPathBuilder.CombineUnc(uncRoot, relative);
 
                 hostItem.Reachability = HostReachability.Connected;
-                await ReloadDirectoryAsync(ct).ConfigureAwait(false);
+                await ReloadDirectoryAsync(ct);
                 StatusMessage = $"Connected to {uncRoot}";
-            }).ConfigureAwait(false);
+            });
         }
         catch (Exception ex)
         {
@@ -319,7 +359,7 @@ public partial class MainViewModel : ViewModelBase
             return;
         }
 
-        var entries = await _smb.ListDirectoryAsync(_currentDirectoryUnc, cancellationToken).ConfigureAwait(false);
+        var entries = await _smb.ListDirectoryAsync(_currentDirectoryUnc, cancellationToken);
         Files.Clear();
         foreach (var entry in entries)
         {
@@ -334,7 +374,7 @@ public partial class MainViewModel : ViewModelBase
         var tasks = Hosts.Select(async host =>
         {
             host.Reachability = HostReachability.Checking;
-            var online = await SmbPortProbe.IsPort445OpenAsync(host.IpAddress).ConfigureAwait(false);
+            var online = await SmbPortProbe.IsPort445OpenAsync(host.IpAddress);
             if (_connectedHost?.Id == host.Id && _smb.IsConnected)
             {
                 host.Reachability = HostReachability.Connected;
@@ -345,7 +385,7 @@ public partial class MainViewModel : ViewModelBase
             }
         });
 
-        await Task.WhenAll(tasks).ConfigureAwait(false);
+        await Task.WhenAll(tasks);
     }
 
     private void ResetHostConnectionStates()
@@ -376,7 +416,7 @@ public partial class MainViewModel : ViewModelBase
         IsBusy = true;
         try
         {
-            await action(_busyCts.Token).ConfigureAwait(false);
+            await action(_busyCts.Token);
         }
         finally
         {

@@ -4,79 +4,274 @@
         xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
         mc:Ignorable="d"
-        d:DesignWidth="1200"
-        d:DesignHeight="720"
+        d:DesignWidth="1240"
+        d:DesignHeight="800"
         x:Class="SmbFleetBrowser.Views.MainWindow"
         x:DataType="vm:MainViewModel"
         Icon="/Assets/avalonia-logo.ico"
         Title="SMB Fleet Browser"
-        Width="1200"
-        Height="720">
+        Width="1240"
+        Height="800"
+        MinWidth="1000"
+        MinHeight="620"
+        Background="{DynamicResource BgWindow}">
 
     <Grid RowDefinitions="Auto,*,Auto">
-        <Border Grid.Row="0" Background="#1e293b" Padding="12,8">
-            <TextBlock Text="SMB Fleet Browser" Foreground="White" FontSize="18" FontWeight="SemiBold" />
-        </Border>
 
-        <Grid Grid.Row="1" ColumnDefinitions="280,*">
-            <!-- Host sidebar -->
-            <DockPanel Grid.Column="0" LastChildFill="True">
-                <StackPanel DockPanel.Dock="Top" Spacing="6" Margin="8,8,8,4">
-                    <TextBlock Text="Hosts" FontWeight="SemiBold" />
-                    <WrapPanel Orientation="Horizontal">
-                        <Button Content="Add" Command="{Binding AddHostCommand}" Margin="0,0,4,4" />
-                        <Button Content="Edit" Command="{Binding EditHostCommand}" Margin="0,0,4,4" />
-                        <Button Content="Delete" Command="{Binding DeleteHostCommand}" Margin="0,0,4,4" />
-                        <Button Content="Import CSV" Command="{Binding ImportCsvCommand}" Margin="0,0,4,4" />
-                        <Button Content="Refresh" Command="{Binding RefreshAllCommand}" Margin="0,0,4,4" />
-                        <Button Content="Disconnect" Command="{Binding DisconnectCommand}" Margin="0,0,4,4" />
-                    </WrapPanel>
+        <!-- HEADER -->
+        <Grid Grid.Row="0" ColumnDefinitions="Auto,*,Auto" Margin="24,16,24,14">
+            <StackPanel Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
+                <Border Width="38" Height="38" CornerRadius="8" Background="{DynamicResource Accent}">
+                    <TextBlock Text="&#xE8B7;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
+                               FontSize="18" Foreground="White"
+                               HorizontalAlignment="Center" VerticalAlignment="Center" />
+                </Border>
+                <StackPanel Spacing="0" VerticalAlignment="Center">
+                    <TextBlock Text="SMB Fleet Browser" Classes="title" />
+                    <TextBlock Text="Multi-host share browser" Classes="secondary" />
+                </StackPanel>
+            </StackPanel>
+
+            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8"
+                        HorizontalAlignment="Center" VerticalAlignment="Center">
+                <Border Background="{DynamicResource BgCard}" BorderBrush="{DynamicResource Line}"
+                        BorderThickness="1" CornerRadius="12" Padding="12,5">
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                        <TextBlock Text="Hosts" FontSize="12" Foreground="{DynamicResource Text3}" VerticalAlignment="Center" />
+                        <TextBlock Text="{Binding TotalHosts}" FontSize="13" FontWeight="SemiBold"
+                                   Foreground="{DynamicResource Text1}" VerticalAlignment="Center" />
+                    </StackPanel>
+                </Border>
+                <Border Background="{DynamicResource BgCard}" BorderBrush="{DynamicResource Line}"
+                        BorderThickness="1" CornerRadius="12" Padding="12,5">
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                        <TextBlock Text="Online" FontSize="12" Foreground="{DynamicResource Text3}" VerticalAlignment="Center" />
+                        <TextBlock Text="{Binding OnlineCount}" FontSize="13" FontWeight="SemiBold"
+                                   Foreground="{DynamicResource Success}" VerticalAlignment="Center" />
+                    </StackPanel>
+                </Border>
+                <Border Background="{DynamicResource BgCard}" BorderBrush="{DynamicResource Line}"
+                        BorderThickness="1" CornerRadius="12" Padding="12,5">
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                        <TextBlock Text="Linked" FontSize="12" Foreground="{DynamicResource Text3}" VerticalAlignment="Center" />
+                        <TextBlock Text="{Binding ConnectedCount}" FontSize="13" FontWeight="SemiBold"
+                                   Foreground="{DynamicResource Accent}" VerticalAlignment="Center" />
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+
+            <Button Grid.Column="2" Classes="accent" Content="+ Add host" MinWidth="104"
+                    Command="{Binding AddHostCommand}" VerticalAlignment="Center" />
+        </Grid>
+
+        <!-- BODY -->
+        <Grid Grid.Row="1" ColumnDefinitions="300,*" Margin="24,0,24,0">
+
+            <!-- FLEET CARD -->
+            <Border Grid.Column="0"
+                    Background="{DynamicResource BgCard}"
+                    BorderBrush="{DynamicResource Line}"
+                    BorderThickness="1"
+                    CornerRadius="8"
+                    BoxShadow="0 1 2 0 #0D000000">
+                <DockPanel LastChildFill="True">
+
+                    <StackPanel DockPanel.Dock="Top" Margin="14,14,14,8" Spacing="0">
+                        <TextBlock Text="Fleet" FontSize="15" FontWeight="SemiBold"
+                                   Foreground="{DynamicResource Text1}" />
+                        <TextBlock Classes="caption">
+                            <Run Text="{Binding TotalHosts}" />
+                            <Run Text="registered hosts" />
+                        </TextBlock>
+                    </StackPanel>
+
+                    <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Spacing="2"
+                                Margin="8,0,8,8">
+                        <Button Classes="icon" Content="&#xE710;" Command="{Binding AddHostCommand}"
+                                ToolTip.Tip="Add host" />
+                        <Button Classes="icon" Content="&#xE74D;" Command="{Binding DeleteHostCommand}"
+                                ToolTip.Tip="Delete selected host" />
+                        <Button Classes="icon" Content="&#xE8E5;" Command="{Binding ImportCsvCommand}"
+                                ToolTip.Tip="Import hosts from CSV" />
+                        <Button Classes="icon" Content="&#xE72C;" Command="{Binding RefreshAllCommand}"
+                                ToolTip.Tip="Probe all hosts and reload" />
+                        <Button Classes="icon" Content="&#xE711;" Command="{Binding DisconnectCommand}"
+                                ToolTip.Tip="Disconnect SMB session" />
+                    </StackPanel>
+
+                    <Border DockPanel.Dock="Top" Height="1" Background="{DynamicResource Line}" Margin="0,0,0,4" />
+
+                    <Grid>
+                        <ListBox ItemsSource="{Binding Hosts}"
+                                 SelectedItem="{Binding SelectedHost}"
+                                 Margin="6,2,6,6"
+                                 ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                            <ListBox.ItemTemplate>
+                                <DataTemplate x:DataType="vm:HostListItemViewModel">
+                                    <Grid ColumnDefinitions="Auto,*,Auto" VerticalAlignment="Center">
+                                        <Border Grid.Column="0" Width="3" Height="18" CornerRadius="2"
+                                                Background="{DynamicResource Accent}"
+                                                Margin="0,0,9,0" VerticalAlignment="Center"
+                                                IsVisible="{Binding $parent[ListBoxItem].IsSelected}" />
+                                        <StackPanel Grid.Column="1" Spacing="1">
+                                            <TextBlock Text="{Binding PrimaryLabel}" FontSize="13"
+                                                       FontWeight="SemiBold"
+                                                       Foreground="{DynamicResource Text1}"
+                                                       TextTrimming="CharacterEllipsis" />
+                                            <TextBlock Text="{Binding UncHint}"
+                                                       FontFamily="Cascadia Mono, Consolas, monospace"
+                                                       FontSize="11"
+                                                       Foreground="{DynamicResource Text3}"
+                                                       TextTrimming="CharacterEllipsis" />
+                                        </StackPanel>
+                                        <Border Grid.Column="2" CornerRadius="10" Padding="8,2"
+                                                Background="{Binding StatusBgBrush}"
+                                                VerticalAlignment="Center" Margin="8,0,0,0">
+                                            <TextBlock Text="{Binding StatusText}" FontSize="11"
+                                                       FontWeight="SemiBold"
+                                                       Foreground="{Binding StatusBrush}" />
+                                        </Border>
+                                    </Grid>
+                                </DataTemplate>
+                            </ListBox.ItemTemplate>
+                        </ListBox>
+
+                        <StackPanel IsVisible="{Binding HasNoHosts}" Spacing="8"
+                                    HorizontalAlignment="Center" VerticalAlignment="Center"
+                                    Margin="24,0,24,40" IsHitTestVisible="False">
+                            <TextBlock Text="&#xE8B7;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
+                                       FontSize="28" Foreground="#C7C7C7" HorizontalAlignment="Center" />
+                            <TextBlock Text="No hosts yet" FontSize="14" FontWeight="SemiBold"
+                                       Foreground="{DynamicResource Text2}" HorizontalAlignment="Center" />
+                            <TextBlock Text="Add one or import a CSV to start browsing." FontSize="12"
+                                       Foreground="{DynamicResource Text3}" TextAlignment="Center"
+                                       TextWrapping="Wrap" HorizontalAlignment="Center" />
+                        </StackPanel>
+                    </Grid>
+                </DockPanel>
+            </Border>
+
+            <!-- FILE CARD -->
+            <Grid Grid.Column="1" RowDefinitions="Auto,Auto,*" Margin="16,0,0,0">
+
+                <Border Grid.Row="0"
+                        Background="{DynamicResource BgCard}"
+                        BorderBrush="{DynamicResource Line}"
+                        BorderThickness="1" CornerRadius="8"
+                        BoxShadow="0 1 2 0 #0D000000"
+                        Padding="4">
+                    <Grid ColumnDefinitions="Auto,*,Auto">
+                        <Button Classes="icon" Content="&#xE74A;" Command="{Binding NavigateUpCommand}"
+                                ToolTip.Tip="Up one folder" />
+                        <TextBlock Grid.Column="1" Text="{Binding Breadcrumb}"
+                                   FontFamily="Cascadia Mono, Consolas, monospace"
+                                   FontSize="12" Foreground="{DynamicResource Text2}"
+                                   VerticalAlignment="Center" Margin="8,0"
+                                   TextTrimming="CharacterEllipsis" />
+                        <TextBlock Grid.Column="2" Text="{Binding FileCountLabel}"
+                                   FontSize="12" Foreground="{DynamicResource Text3}"
+                                   VerticalAlignment="Center" Margin="8,0,10,0" />
+                    </Grid>
+                </Border>
+
+                <StackPanel Grid.Row="1" Orientation="Horizontal" Spacing="7" Margin="3,11,0,9">
+                    <Border Width="6" Height="6" CornerRadius="3" Background="{DynamicResource Accent}"
+                            VerticalAlignment="Center" />
+                    <TextBlock Text="{Binding StatusMessage}" FontSize="12"
+                               Foreground="{DynamicResource Text2}" VerticalAlignment="Center"
+                               TextTrimming="CharacterEllipsis" />
                 </StackPanel>
 
-                <ListBox ItemsSource="{Binding Hosts}"
-                         SelectedItem="{Binding SelectedHost}"
-                         Margin="8,0,8,8">
-                    <ListBox.ItemTemplate>
-                        <DataTemplate x:DataType="vm:HostListItemViewModel">
-                            <StackPanel Spacing="2" Margin="0,4">
-                                <TextBlock Text="{Binding Title}" FontWeight="SemiBold" />
-                                <TextBlock Text="{Binding StatusText}" Opacity="0.75" FontSize="12" />
+                <Border Grid.Row="2"
+                        Background="{DynamicResource BgCard}"
+                        BorderBrush="{DynamicResource Line}"
+                        BorderThickness="1" CornerRadius="8"
+                        BoxShadow="0 1 2 0 #0D000000">
+                    <Grid RowDefinitions="Auto,*">
+
+                        <Border Grid.Row="0" Background="{DynamicResource BgSubtle}"
+                                BorderBrush="{DynamicResource Line}" BorderThickness="0,0,0,1"
+                                CornerRadius="8,8,0,0" Padding="12,8">
+                            <Grid ColumnDefinitions="16,*,60,96,140">
+                                <TextBlock Grid.Column="1" Text="Name" FontSize="12"
+                                           Foreground="{DynamicResource Text3}" />
+                                <TextBlock Grid.Column="2" Text="Type" FontSize="12"
+                                           Foreground="{DynamicResource Text3}" />
+                                <TextBlock Grid.Column="3" Text="Size" FontSize="12"
+                                           Foreground="{DynamicResource Text3}" HorizontalAlignment="Right" />
+                                <TextBlock Grid.Column="4" Text="Modified" FontSize="12"
+                                           Foreground="{DynamicResource Text3}" HorizontalAlignment="Right" />
+                            </Grid>
+                        </Border>
+
+                        <Grid Grid.Row="1">
+                            <ListBox ItemsSource="{Binding Files}"
+                                     SelectedItem="{Binding SelectedFile}"
+                                     DoubleTapped="OnFilesDoubleTapped"
+                                     Padding="6,4"
+                                     ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                                <ListBox.ItemTemplate>
+                                    <DataTemplate x:DataType="vm:SmbFileItemViewModel">
+                                        <Grid ColumnDefinitions="16,*,60,96,140" VerticalAlignment="Center">
+                                            <TextBlock Grid.Column="0" Text="{Binding Glyph}"
+                                                       FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
+                                                       FontSize="12" Foreground="{Binding GlyphBrush}"
+                                                       VerticalAlignment="Center" />
+                                            <TextBlock Grid.Column="1" Text="{Binding Name}"
+                                                       FontSize="13" Foreground="{Binding NameBrush}"
+                                                       TextTrimming="CharacterEllipsis"
+                                                       VerticalAlignment="Center" Margin="0,0,10,0" />
+                                            <TextBlock Grid.Column="2" Text="{Binding TypeLabel}"
+                                                       FontSize="12" Foreground="{DynamicResource Text3}"
+                                                       VerticalAlignment="Center" />
+                                            <TextBlock Grid.Column="3" Text="{Binding SizeDisplay}"
+                                                       FontFamily="Cascadia Mono, Consolas, monospace"
+                                                       FontSize="11" Foreground="{DynamicResource Text2}"
+                                                       HorizontalAlignment="Right" VerticalAlignment="Center" />
+                                            <TextBlock Grid.Column="4" Text="{Binding ModifiedDisplay}"
+                                                       FontFamily="Cascadia Mono, Consolas, monospace"
+                                                       FontSize="11" Foreground="{DynamicResource Text3}"
+                                                       HorizontalAlignment="Right" VerticalAlignment="Center" />
+                                        </Grid>
+                                    </DataTemplate>
+                                </ListBox.ItemTemplate>
+                            </ListBox>
+
+                            <StackPanel IsVisible="{Binding IsEmpty}" Spacing="8"
+                                        HorizontalAlignment="Center" VerticalAlignment="Center"
+                                        IsHitTestVisible="False">
+                                <TextBlock Text="&#xE838;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
+                                           FontSize="30" Foreground="#D2D2D2" HorizontalAlignment="Center" />
+                                <TextBlock Text="No folder open" FontSize="14" FontWeight="SemiBold"
+                                           Foreground="{DynamicResource Text2}" HorizontalAlignment="Center" />
+                                <TextBlock Text="Select a host to browse its share." FontSize="12"
+                                           Foreground="{DynamicResource Text3}" HorizontalAlignment="Center" />
                             </StackPanel>
-                        </DataTemplate>
-                    </ListBox.ItemTemplate>
-                </ListBox>
-            </DockPanel>
-
-            <Grid Grid.Column="1" RowDefinitions="Auto,Auto,*" Margin="8">
-                <TextBlock Grid.Row="0" Text="{Binding StatusMessage}" TextWrapping="Wrap" Margin="0,0,0,8" />
-
-                <StackPanel Grid.Row="1" Orientation="Horizontal" Spacing="8" Margin="0,0,0,8">
-                    <Button Content="Up" Command="{Binding NavigateUpCommand}" />
-                    <TextBlock Text="{Binding Breadcrumb}" VerticalAlignment="Center" TextWrapping="Wrap" Opacity="0.85" />
-                </StackPanel>
-
-                <DataGrid Grid.Row="2"
-                          ItemsSource="{Binding Files}"
-                          SelectedItem="{Binding SelectedFile}"
-                          IsReadOnly="True"
-                          AutoGenerateColumns="False"
-                          CanUserReorderColumns="False"
-                          CanUserResizeColumns="True"
-                          DoubleTapped="OnFilesDoubleTapped"
-                          GridLinesVisibility="Horizontal">
-                    <DataGrid.Columns>
-                        <DataGridTextColumn Header="Name" Binding="{Binding Name}" Width="*" />
-                        <DataGridTextColumn Header="Type" Binding="{Binding TypeLabel}" Width="80" />
-                        <DataGridTextColumn Header="Size" Binding="{Binding SizeDisplay}" Width="100" />
-                        <DataGridTextColumn Header="Modified" Binding="{Binding ModifiedDisplay}" Width="160" />
-                    </DataGrid.Columns>
-                </DataGrid>
+                        </Grid>
+                    </Grid>
+                </Border>
             </Grid>
         </Grid>
 
-        <Border Grid.Row="2" Background="#f1f5f9" Padding="8,4">
-            <TextBlock Opacity="0.8" FontSize="12"
-                       Text="Requires TCP 445 to target hosts. Credentials stored in SQLite with DPAPI on Windows." />
+        <!-- STATUS BAR -->
+        <Border Grid.Row="2" BorderBrush="{DynamicResource Line}" BorderThickness="0,1,0,0"
+                Padding="24,9" Margin="0,14,0,0" Background="{DynamicResource BgLayer}">
+            <Grid ColumnDefinitions="*,Auto">
+                <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                    <Border Width="6" Height="6" CornerRadius="3" Background="{DynamicResource Success}"
+                            VerticalAlignment="Center" />
+                    <TextBlock Text="Ready" FontSize="12" Foreground="{DynamicResource Text2}"
+                               VerticalAlignment="Center" />
+                    <TextBlock Text="·" FontSize="12" Foreground="{DynamicResource Text3}"
+                               VerticalAlignment="Center" />
+                    <TextBlock Text="DPAPI (current user) · SQLite · TCP 445"
+                               FontSize="12" Foreground="{DynamicResource Text3}" VerticalAlignment="Center" />
+                </StackPanel>
+                <Border Grid.Column="1" IsVisible="{Binding IsBusy}"
+                        Background="{DynamicResource AccentTint}" CornerRadius="10" Padding="9,2">
+                    <TextBlock Text="Working…" FontSize="11" Foreground="{DynamicResource Accent}" />
+                </Border>
+            </Grid>
         </Border>
     </Grid>
 </Window>
