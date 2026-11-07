@@ -1,0 +1,184 @@
+using System.Runtime.InteropServices;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Headless;
+using Avalonia.Media.Imaging;
+using SmbFleetBrowser.Models;
+using SmbFleetBrowser.Services;
+using SmbFleetBrowser.Tests.Support;
+using SmbFleetBrowser.ViewModels;
+using SmbFleetBrowser.Views;
+using Xunit;
+
+namespace SmbFleetBrowser.Tests;
+
+/// <summary>
+/// Window-level checks on the Avalonia headless platform: the XAML actually loads, bindings resolve and the RFB
+/// framebuffer reaches the on-screen bitmap.
+/// </summary>
+public class WindowRenderingTests
+{
+    private static readonly HeadlessUnitTestSession Session = HeadlessUnitTestSession.StartNew(typeof(TestAppBuilder));
+
+    [Fact]
+    public Task Vnc_window_renders_the_server_framebuffer_into_its_image() =>
+        Session.Dispatch(async () =>
+        {
+            using var server = new FakeRfbServer(password: null, width: 4, height: 3);
+            var host = new HostRecord
+            {
+                IpAddress = "127.0.0.1",
+                Username = "fapd",
+                Password = "x",
+                SharePath = "share",
+                VncPort = server.Port
+            };
+
+            var viewModel = new VncViewerViewModel(host);
+            var window = new VncViewerWindow { DataContext = viewModel };
+            window.Show();
+
+            await viewModel.ConnectCommand.ExecuteAsync(null);
+
+            var deadline = DateTime.UtcNow.AddSeconds(10);
+            while (window.FindControl<Image>("FrameImage")?.Source is null && DateTime.UtcNow < deadline)
+            {
+                await Task.Delay(25);
+            }
+
+            var image = window.FindControl<Image>("FrameImage");
+            Assert.NotNull(image);
+            var bitmap = Assert.IsType<WriteableBitmap>(image!.Source);
+            Assert.Equal(new PixelSize(4, 3), bitmap.PixelSize);
+
+            using (var locked = bitmap.Lock())
+            {
+                // Fake server pixel 0 = B0 G0 R0x11 A0xFF as BGRX, exactly what a 32bpp view expects.
+                Assert.Equal(unchecked((int)0xFF110000), Marshal.ReadInt32(locked.Address));
+                Assert.Equal(unchecked((int)0xFF110001), Marshal.ReadInt32(locked.Address, 4));
+            }
+
+            Assert.True(viewModel.IsConnected);
+            Assert.Equal("4 × 3", viewModel.ResolutionText);
+            Assert.Equal("Fake Desktop", viewModel.ServerName);
+
+            // The window paints without throwing.
+            var frame = window.CaptureRenderedFrame();
+            Assert.NotNull(frame);
+            frame!.Dispose();
+
+            await viewModel.StopSessionAsync();
+            window.Close();
+            return true;
+        }, CancellationToken.None);
+
+    [Fact]
+    public Task File_editor_window_shows_the_file_name_and_text() =>
+        Session.Dispatch(async () =>
+        {
+            var smb = new StubTextService("listen=80\r\nserver_name=fleet\r\n", "utf-8", "\r\n", hasBom: true);
+            var entry = new SmbFileItemViewModel
+            {
+                Name = "smb.conf",
+                FullPath = @"\\10.0.9.51\fapd\smb.conf",
+                IsDirectory = false
+            };
+
+            var viewModel = new FileEditorViewModel(smb, entry);
+            var window = new FileEditorWindow { DataContext = viewModel };
+            window.Show();
+
+            await viewModel.LoadCommand.ExecuteAsync(null);
+
+            Assert.Contains("smb.conf", window.Title);
+            Assert.Equal("listen=80\r\nserver_name=fleet\r\n", window.FindControl<TextBox>("EditorBox")!.Text);
+            Assert.Contains("UTF-8 + BOM", viewModel.FormatLabel);
+
+            var frame = window.CaptureRenderedFrame();
+            Assert.NotNull(frame);
+            frame!.Dispose();
+
+            window.Close();
+            return true;
+        }, CancellationToken.None);
+
+    [Fact]
+    public Task Host_editor_window_loads_with_the_vnc_fields() =>
+        Session.Dispatch(() =>
+        {
+            var editor = new HostEditorViewModel
+            {
+                IpAddress = "10.0.9.51",
+                Username = "fapd",
+                Password = "x",
+                SharePath = "fapd",
+                DisplayName = "Workstation 51",
+                VncPort = "5901",
+                VncPassword = "vnc"
+            };
+
+            var window = new HostEditorWindow { DataContext = editor };
+            window.Show();
+
+            Assert.Equal("Add host", window.Title);
+            Assert.Equal(5901, editor.ParseVncPort());
+
+            var frame = window.CaptureRenderedFrame();
+            Assert.NotNull(frame);
+            frame!.Dispose();
+
+            window.Close();
+            return true;
+        }, CancellationToken.None);
+
+    private sealed class StubTextService : ISmbConnectionService
+    {
+        private readonly string _text;
+        private readonly string _encodingName;
+        private readonly string _lineEnding;
+        private readonly bool _hasBom;
+
+        public StubTextService(string text, string encodingName, string lineEnding, bool hasBom)
+        {
+            _text = text;
+            _encodingName = encodingName;
+            _lineEnding = lineEnding;
+            _hasBom = hasBom;
+        }
+
+        public bool IsConnected => true;
+        public string? ConnectedUncRoot => @"\\10.0.9.51\fapd";
+
+        public Task ConnectAsync(HostRecord host, CancellationToken cancellationToken = default) => Task.CompletedTask;
+
+        public Task DisconnectAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
+
+        public Task<IReadOnlyList<SmbFileEntry>> ListDirectoryAsync(string directoryUncPath, CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<SmbFileEntry>>([]);
+
+        public Task UploadFileAsync(string localFilePath, string destinationDirectoryUnc, bool overwrite = false, CancellationToken cancellationToken = default) =>
+            Task.CompletedTask;
+
+        public Task UploadDirectoryAsync(string localDirectoryPath, string destinationDirectoryUnc, bool overwrite = false, CancellationToken cancellationToken = default) =>
+            Task.CompletedTask;
+
+        public Task DeleteEntryAsync(SmbFileEntry entry, bool recursive = false, CancellationToken cancellationToken = default) =>
+            Task.CompletedTask;
+
+        public Task<bool> ExistsAsync(string uncPath, CancellationToken cancellationToken = default) => Task.FromResult(false);
+
+        public Task<RemoteTextDocument> ReadTextFileAsync(string filePath, CancellationToken cancellationToken = default) =>
+            Task.FromResult(new RemoteTextDocument
+            {
+                FullPath = filePath,
+                Text = _text,
+                EncodingName = _encodingName,
+                HasBom = _hasBom,
+                LineEnding = _lineEnding,
+                SizeBytes = _text.Length
+            });
+
+        public Task WriteTextFileAsync(RemoteTextDocument document, string text, CancellationToken cancellationToken = default) =>
+            Task.CompletedTask;
+    }
+}

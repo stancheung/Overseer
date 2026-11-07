@@ -9,6 +9,7 @@ obj/
 ## IDE
 .idea/
 *.swp
+**/Properties/PublishProfiles/
 
 ## OS
 .DS_Store

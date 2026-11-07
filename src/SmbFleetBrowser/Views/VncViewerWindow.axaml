@@ -1,0 +1,106 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:SmbFleetBrowser.ViewModels"
+        xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+        xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+        mc:Ignorable="d"
+        d:DesignWidth="1120"
+        d:DesignHeight="760"
+        x:Class="SmbFleetBrowser.Views.VncViewerWindow"
+        x:DataType="vm:VncViewerViewModel"
+        Icon="/Assets/avalonia-logo.ico"
+        Title="{Binding HostLabel}"
+        Width="1120"
+        Height="760"
+        MinWidth="640"
+        MinHeight="420"
+        Background="#1A1A1A">
+
+    <Grid RowDefinitions="Auto,*,Auto">
+
+        <!-- HEADER -->
+        <Border Grid.Row="0" Background="{DynamicResource BgCard}"
+                BorderBrush="{DynamicResource Line}" BorderThickness="0,0,0,1"
+                Padding="18,12">
+            <Grid ColumnDefinitions="*,Auto">
+                <StackPanel Spacing="3">
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <TextBlock Text="&#xE7F4;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
+                                   FontSize="14" Foreground="{DynamicResource Accent}"
+                                   VerticalAlignment="Center" />
+                        <TextBlock Text="Remote desktop" FontSize="15" FontWeight="SemiBold"
+                                   Foreground="{DynamicResource Text1}" VerticalAlignment="Center" />
+                        <Border Background="{DynamicResource AccentTint}" CornerRadius="10" Padding="8,2"
+                                VerticalAlignment="Center">
+                            <TextBlock Text="VNC" FontSize="10" FontWeight="SemiBold"
+                                       Foreground="{DynamicResource Accent}" />
+                        </Border>
+                        <Border Background="{DynamicResource SuccessTint}" CornerRadius="10" Padding="8,2"
+                                VerticalAlignment="Center" IsVisible="{Binding IsConnected}">
+                            <TextBlock Text="LIVE" FontSize="10" FontWeight="SemiBold"
+                                       Foreground="{DynamicResource Success}" />
+                        </Border>
+                    </StackPanel>
+                    <TextBlock Text="{Binding HostLabel}" FontSize="11"
+                               FontFamily="Cascadia Mono, Consolas, monospace"
+                               Foreground="{DynamicResource Text3}" />
+                </StackPanel>
+
+                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8"
+                            VerticalAlignment="Center">
+                    <TextBlock Text="{Binding ResolutionText}" FontSize="11"
+                               FontFamily="Cascadia Mono, Consolas, monospace"
+                               Foreground="{DynamicResource Text3}" VerticalAlignment="Center" />
+                    <Button Content="&#xE72C;" Classes="icon" Command="{Binding ConnectCommand}"
+                            ToolTip.Tip="Reconnect" />
+                    <Button Content="Disconnect" Width="104" Command="{Binding DisconnectCommand}" />
+                </StackPanel>
+            </Grid>
+        </Border>
+
+        <!-- REMOTE SURFACE -->
+        <Border Grid.Row="1" Background="Black" ClipToBounds="True">
+            <Grid Name="RemoteSurface"
+                  Background="Black"
+                  Focusable="True"
+                  HorizontalAlignment="Stretch"
+                  VerticalAlignment="Stretch">
+                <Image Name="FrameImage" Stretch="Uniform" />
+
+                <StackPanel IsVisible="{Binding !IsConnected}" Spacing="10"
+                            HorizontalAlignment="Center" VerticalAlignment="Center"
+                            IsHitTestVisible="False">
+                    <TextBlock Text="&#xE7F4;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
+                               FontSize="34" Foreground="#4A4A4A" HorizontalAlignment="Center" />
+                    <TextBlock Text="{Binding StatusMessage}" FontSize="13" Foreground="#B4B4B4"
+                               TextAlignment="Center" TextWrapping="Wrap" MaxWidth="520"
+                               HorizontalAlignment="Center" />
+                    <TextBlock Text="Click the surface to send keyboard input. The VNC server must allow raw encoding."
+                               FontSize="11" Foreground="#6E6E6E" TextAlignment="Center"
+                               TextWrapping="Wrap" MaxWidth="520" HorizontalAlignment="Center" />
+                </StackPanel>
+            </Grid>
+        </Border>
+
+        <!-- STATUS -->
+        <Border Grid.Row="2" Background="{DynamicResource BgCard}"
+                BorderBrush="{DynamicResource Line}" BorderThickness="0,1,0,0"
+                Padding="18,8">
+            <Grid ColumnDefinitions="*,Auto">
+                <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                    <Border Width="6" Height="6" CornerRadius="3" VerticalAlignment="Center"
+                            Background="{DynamicResource Accent}" />
+                    <TextBlock Text="{Binding StatusMessage}" FontSize="12"
+                               Foreground="{DynamicResource Text2}" VerticalAlignment="Center"
+                               TextTrimming="CharacterEllipsis" />
+                </StackPanel>
+                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
+                    <Border IsVisible="{Binding IsBusy}" Background="{DynamicResource AccentTint}"
+                            CornerRadius="10" Padding="9,2">
+                        <TextBlock Text="Connecting…" FontSize="11" Foreground="{DynamicResource Accent}" />
+                    </Border>
+                </StackPanel>
+            </Grid>
+        </Border>
+    </Grid>
+</Window>

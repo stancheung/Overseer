@@ -9,9 +9,9 @@
         x:Class="SmbFleetBrowser.Views.HostEditorWindow"
         x:DataType="vm:HostEditorViewModel"
         Width="480"
-        Height="640"
+        Height="780"
         MinWidth="440"
-        MinHeight="560"
+        MinHeight="620"
         WindowStartupLocation="CenterOwner"
         Background="{DynamicResource BgWindow}"
         Title="{Binding WindowTitle}">
@@ -76,6 +76,27 @@
                     <TextBlock Text="Password" FontSize="12" Foreground="{DynamicResource Text2}" />
                     <TextBox Text="{Binding Password}" PasswordChar="•" />
                 </StackPanel>
+
+                <Border Height="1" Background="{DynamicResource Line}" Margin="0,2" />
+
+                <TextBlock Text="Remote desktop (VNC)" FontSize="13" FontWeight="SemiBold"
+                           Foreground="{DynamicResource Text1}" />
+
+                <Grid ColumnDefinitions="*,*" ColumnSpacing="12">
+                    <StackPanel Spacing="6">
+                        <TextBlock Text="VNC port" FontSize="12" Foreground="{DynamicResource Text2}" />
+                        <TextBox Text="{Binding VncPort}" PlaceholderText="5900" />
+                    </StackPanel>
+                    <StackPanel Grid.Column="1" Spacing="6">
+                        <TextBlock Text="VNC password (optional)" FontSize="12"
+                                   Foreground="{DynamicResource Text2}" />
+                        <TextBox Text="{Binding VncPassword}" PasswordChar="•" PlaceholderText="No password" />
+                    </StackPanel>
+                </Grid>
+
+                <TextBlock Text="Used by the Remote desktop button in the fleet list. The VNC password is encrypted with DPAPI like the SMB password."
+                           FontSize="11" Foreground="{DynamicResource Text3}" TextWrapping="Wrap"
+                           Margin="1,0,0,0" />
 
                 <Border Height="1" Background="{DynamicResource Line}" Margin="0,2" />
 

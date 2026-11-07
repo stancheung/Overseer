@@ -21,4 +21,14 @@ public interface ISmbConnectionService
 
     /// <summary>True when the UNC path exists on the connected share.</summary>
     Task<bool> ExistsAsync(string uncPath, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Reads a small text file (for example a config file) together with the encoding details needed to write it back.
+    /// </summary>
+    Task<RemoteTextDocument> ReadTextFileAsync(string filePath, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Writes edited text back to the file using the encoding, BOM and line endings of the document that was read.
+    /// </summary>
+    Task WriteTextFileAsync(RemoteTextDocument document, string text, CancellationToken cancellationToken = default);
 }

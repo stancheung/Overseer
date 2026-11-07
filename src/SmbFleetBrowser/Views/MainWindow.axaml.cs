@@ -1,6 +1,7 @@
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Platform.Storage;
+using SmbFleetBrowser.Models;
 using SmbFleetBrowser.ViewModels;
 
 namespace SmbFleetBrowser.Views;
@@ -25,6 +26,8 @@ public partial class MainWindow : Window
         vm.RequestUploadFiles += PickUploadFilesAsync;
         vm.RequestUploadFolder += PickUploadFolderAsync;
         vm.RequestConfirm += ConfirmAsync;
+        vm.RequestFileEditor += ShowFileEditorAsync;
+        vm.RequestVncViewer += ShowVncViewerAsync;
         _ = vm.RefreshAllCommand.ExecuteAsync(null);
     }
 
@@ -96,9 +99,37 @@ public partial class MainWindow : Window
 
     private void OnFilesDoubleTapped(object? sender, TappedEventArgs e)
     {
-        if (DataContext is MainViewModel vm && vm.SelectedFile?.IsDirectory == true)
+        if (DataContext is not MainViewModel vm || vm.SelectedFile is not { } entry)
         {
-            _ = vm.OpenFileEntryCommand.ExecuteAsync(vm.SelectedFile);
+            return;
         }
+
+        // Files open in the remote editor; folders navigate.
+        _ = entry.IsDirectory
+            ? vm.OpenFileEntryCommand.ExecuteAsync(entry)
+            : vm.EditEntryCommand.ExecuteAsync(entry);
+    }
+
+    private async Task<bool> ShowFileEditorAsync(FileEditorViewModel editor)
+    {
+        var window = new FileEditorWindow
+        {
+            DataContext = editor,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner
+        };
+
+        return await window.ShowDialog<bool>(this);
+    }
+
+    private Task ShowVncViewerAsync(HostRecord record)
+    {
+        // Non-modal: the file browser stays usable while the remote desktop window is open.
+        var viewer = new VncViewerWindow
+        {
+            DataContext = new VncViewerViewModel(record)
+        };
+
+        viewer.Show(this);
+        return Task.CompletedTask;
     }
 }
