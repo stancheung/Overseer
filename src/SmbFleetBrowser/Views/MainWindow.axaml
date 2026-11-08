@@ -91,6 +91,8 @@
                                 ToolTip.Tip="Add host" />
                         <Button Classes="icon" Content="&#xE74D;" Command="{Binding DeleteHostCommand}"
                                 ToolTip.Tip="Delete selected host" />
+                        <Button Classes="icon" Content="&#xE70F;" Command="{Binding EditHostCommand}"
+                                ToolTip.Tip="Edit selected host (SMB + VNC settings)" />
                         <Button Classes="icon" Content="&#xE8E5;" Command="{Binding ImportCsvCommand}"
                                 ToolTip.Tip="Import hosts from CSV" />
                         <Button Classes="icon" Content="&#xE72C;" Command="{Binding RefreshAllCommand}"
