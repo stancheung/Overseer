@@ -16,6 +16,11 @@ public partial class MainViewModel : ViewModelBase
     private string? _currentDirectoryUnc;
     private CancellationTokenSource? _busyCts;
 
+    [ObservableProperty]
+    private bool _useExternalVncViewer = ViewerSettings.Load().UseExternalVncViewer;
+
+    partial void OnUseExternalVncViewerChanged(bool value) => new ViewerSettings { UseExternalVncViewer = value }.Save();
+
     public MainViewModel(HostRepository repository, ISmbConnectionService smb)
     {
         _repository = repository;
@@ -568,6 +573,12 @@ public partial class MainViewModel : ViewModelBase
             return;
         }
 
+        if (UseExternalVncViewer)
+        {
+            LaunchExternalVncViewer(record);
+            return;
+        }
+
         if (RequestVncViewer is null)
         {
             StatusMessage = "The VNC viewer is not available.";
@@ -575,6 +586,26 @@ public partial class MainViewModel : ViewModelBase
         }
 
         await RequestVncViewer(record);
+    }
+
+    private void LaunchExternalVncViewer(HostRecord record)
+    {
+        var exePath = UltraVncLauncher.FindVncViewer();
+        if (exePath is null)
+        {
+            StatusMessage = "UltraVNC vncviewer.exe was not found; tick off the UltraVNC option to use the built-in viewer.";
+            return;
+        }
+
+        try
+        {
+            UltraVncLauncher.Launch(exePath, record);
+            StatusMessage = $"Opened UltraVNC viewer for {record.IpAddress}:{record.EffectiveVncPort}.";
+        }
+        catch (Exception ex)
+        {
+            StatusMessage = $"Failed to launch UltraVNC viewer: {ex.Message}";
+        }
     }
 
     private static string BuildUploadSummary(int uploaded, int skipped, IReadOnlyList<string> failures)
