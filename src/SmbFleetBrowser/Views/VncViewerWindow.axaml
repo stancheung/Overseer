@@ -40,6 +40,13 @@
                             <TextBlock Text="LIVE" FontSize="10" FontWeight="SemiBold"
                                        Foreground="{DynamicResource Success}" />
                         </Border>
+                        <Border Background="#3D2914" CornerRadius="10" Padding="8,2"
+                                VerticalAlignment="Center"
+                                IsVisible="{Binding IsCaptureBadgeVisible}"
+                                ToolTip.Tip="Ctrl+Alt+Shift+Esc releases capture">
+                            <TextBlock Text="Captured" FontSize="10" FontWeight="SemiBold"
+                                       Foreground="#E8A838" />
+                        </Border>
                     </StackPanel>
                     <TextBlock Text="{Binding HostLabel}" FontSize="11"
                                FontFamily="Cascadia Mono, Consolas, monospace"
@@ -51,6 +58,15 @@
                     <TextBlock Text="{Binding ResolutionText}" FontSize="11"
                                FontFamily="Cascadia Mono, Consolas, monospace"
                                Foreground="{DynamicResource Text3}" VerticalAlignment="Center" />
+                    <ToggleButton MinWidth="168"
+                                  IsChecked="{Binding SendSystemShortcuts, Mode=TwoWay}"
+                                  IsVisible="{Binding IsKeyboardCaptureSupported}"
+                                  ToolTip.Tip="{Binding SendSystemShortcutsTooltip}">
+                        <TextBlock Text="Send system shortcuts" />
+                    </ToggleButton>
+                    <Button Content="Send Ctrl+Alt+Del" MinWidth="132"
+                            Command="{Binding SendCtrlAltDelCommand}"
+                            ToolTip.Tip="Synthetic Secure Attention Sequence (cannot be captured from the keyboard)" />
                     <Button Content="&#xE72C;" Classes="icon" Command="{Binding ConnectCommand}"
                             ToolTip.Tip="Reconnect" />
                     <Button Content="Switch monitor" MinWidth="120" Command="{Binding SwitchMonitorCommand}"
