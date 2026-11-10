@@ -29,6 +29,10 @@ public sealed class RfbClient : IDisposable
 
     private const int EncodingRaw = 0;
     private const int EncodingCopyRect = 1;
+    private const int EncodingDesktopSize = -223;
+
+    private const int ClientMessageSetSw = 10;
+    private const int ServerMessageResizeFramebuffer = 4;
 
     private static readonly byte[] ClientVersion = Encoding.ASCII.GetBytes("RFB 003.008\n");
 
@@ -241,13 +245,43 @@ public sealed class RfbClient : IDisposable
 
     private async Task SendSetEncodingsAsync(CancellationToken cancellationToken)
     {
-        var message = new byte[4 + 2 * 4];
+        var message = new byte[4 + 3 * 4];
         message[0] = 2;
-        BinaryPrimitives.WriteUInt16BigEndian(message.AsSpan(2), 2);
+        BinaryPrimitives.WriteUInt16BigEndian(message.AsSpan(2), 3);
         BinaryPrimitives.WriteInt32BigEndian(message.AsSpan(4), EncodingRaw);
         BinaryPrimitives.WriteInt32BigEndian(message.AsSpan(8), EncodingCopyRect);
+        BinaryPrimitives.WriteInt32BigEndian(message.AsSpan(12), EncodingDesktopSize);
 
         await WriteAsync(message, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// UltraVNC monitor / full-desktop cycle (<c>rfbSetSW</c>, client message type 10).
+    /// Wire layout: CARD8 type=10, CARD8 status, CARD16 x, CARD16 y (multi-byte fields big-endian).
+    /// The UltraVNC viewer toolbar sends <c>SendSW(9999,9999)</c> → status 0, x=1, y=1.
+    /// </summary>
+    public Task SendUltraVncSwitchMonitorAsync(CancellationToken cancellationToken = default)
+    {
+        var message = new byte[6];
+        message[0] = ClientMessageSetSw;
+        message[1] = 0;
+        BinaryPrimitives.WriteUInt16BigEndian(message.AsSpan(2), 1);
+        BinaryPrimitives.WriteUInt16BigEndian(message.AsSpan(4), 1);
+
+        return IsConnected ? WriteAsync(message, cancellationToken) : Task.CompletedTask;
+    }
+
+    private void ApplyFramebufferResize(int newWidth, int newHeight)
+    {
+        if (newWidth <= 0 || newHeight <= 0)
+        {
+            throw new RfbException("The VNC server reported an empty framebuffer.");
+        }
+
+        Width = newWidth;
+        Height = newHeight;
+        _stride = newWidth * 4;
+        _framebuffer = new byte[_stride * newHeight];
     }
 
     public Task RequestUpdateAsync(bool incremental, CancellationToken cancellationToken = default)
@@ -282,9 +316,23 @@ public sealed class RfbClient : IDisposable
             case 3:
                 await ReadServerCutTextAsync(cancellationToken).ConfigureAwait(false);
                 return [];
+            case ServerMessageResizeFramebuffer:
+                await ReadResizeFramebufferAsync(header, cancellationToken).ConfigureAwait(false);
+                return [];
             default:
                 throw new RfbException($"Unexpected VNC server message type {header[0]}.");
         }
+    }
+
+    private async Task ReadResizeFramebufferAsync(byte[] header, CancellationToken cancellationToken)
+    {
+        // UltraVNC rfbResizeFrameBuffer: pad1 plus framebuffer width/height (6 bytes total after type).
+        var tail = new byte[2];
+        await ReadExactAsync(tail, cancellationToken).ConfigureAwait(false);
+
+        var newWidth = BinaryPrimitives.ReadUInt16BigEndian(header.AsSpan(2));
+        var newHeight = BinaryPrimitives.ReadUInt16BigEndian(tail);
+        ApplyFramebufferResize(newWidth, newHeight);
     }
 
     private async Task<IReadOnlyList<FramebufferRect>> ReadFramebufferUpdateAsync(byte[] header, CancellationToken cancellationToken)
@@ -303,6 +351,12 @@ public sealed class RfbClient : IDisposable
             var height = BinaryPrimitives.ReadUInt16BigEndian(rectHeader.AsSpan(6));
             var encoding = BinaryPrimitives.ReadInt32BigEndian(rectHeader.AsSpan(8));
 
+            if (encoding == EncodingDesktopSize)
+            {
+                ApplyFramebufferResize(width, height);
+                continue;
+            }
+
             if (x >= Width || y >= Height)
             {
                 throw new RfbException($"The VNC server sent an update outside the framebuffer ({x},{y}).");
@@ -315,16 +369,16 @@ public sealed class RfbClient : IDisposable
             {
                 case EncodingRaw:
                     await ReadRawRectAsync(x, y, width, height, cancellationToken).ConfigureAwait(false);
+                    rects.Add(new FramebufferRect(x, y, width, height));
                     break;
                 case EncodingCopyRect:
                     await ReadCopyRectAsync(x, y, width, height, cancellationToken).ConfigureAwait(false);
+                    rects.Add(new FramebufferRect(x, y, width, height));
                     break;
                 default:
                     throw new RfbException(
                         $"The VNC server used encoding {encoding}, which this viewer does not support. Configure the server to allow raw encoding.");
             }
-
-            rects.Add(new FramebufferRect(x, y, width, height));
         }
 
         return rects;

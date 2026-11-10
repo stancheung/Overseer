@@ -111,8 +111,11 @@
                     <Border DockPanel.Dock="Top" Height="1" Background="{DynamicResource Line}" Margin="0,0,0,4" />
 
                     <Grid>
-                        <ListBox ItemsSource="{Binding Hosts}"
+                        <ListBox x:Name="HostsListBox"
+                                 ItemsSource="{Binding Hosts}"
                                  SelectedItem="{Binding SelectedHost}"
+                                 SelectionMode="Multiple"
+                                 SelectionChanged="OnHostsSelectionChanged"
                                  Margin="6,2,6,6"
                                  ScrollViewer.HorizontalScrollBarVisibility="Disabled">
                             <ListBox.ItemTemplate>

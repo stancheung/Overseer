@@ -62,7 +62,13 @@ public partial class VncViewerViewModel : ViewModelBase
 
     partial void OnFrameHeightChanged(int value) => OnPropertyChanged(nameof(ResolutionText));
 
-    partial void OnIsConnectedChanged(bool value) => OnPropertyChanged(nameof(HasFrame));
+    partial void OnIsConnectedChanged(bool value)
+    {
+        OnPropertyChanged(nameof(HasFrame));
+        SwitchMonitorCommand.NotifyCanExecuteChanged();
+    }
+
+    partial void OnIsBusyChanged(bool value) => SwitchMonitorCommand.NotifyCanExecuteChanged();
 
     [RelayCommand]
     private async Task ConnectAsync()
@@ -119,12 +125,24 @@ public partial class VncViewerViewModel : ViewModelBase
         {
             while (!cancellationToken.IsCancellationRequested && IsConnected)
             {
+                var sizeBefore = (client.Width, client.Height);
                 await client.ReadMessageAsync(cancellationToken);
+                var resized = client.Width != sizeBefore.Width || client.Height != sizeBefore.Height;
 
                 // Render before asking for the next update: one frame in flight, and the buffer is never
                 // overwritten while the UI thread is copying it.
-                await Dispatcher.UIThread.InvokeAsync(() => FrameReady?.Invoke());
-                await client.RequestUpdateAsync(incremental: true, cancellationToken);
+                await Dispatcher.UIThread.InvokeAsync(() =>
+                {
+                    if (resized)
+                    {
+                        FrameWidth = client.Width;
+                        FrameHeight = client.Height;
+                    }
+
+                    FrameReady?.Invoke();
+                });
+
+                await client.RequestUpdateAsync(incremental: !resized, cancellationToken);
             }
         }
         catch (OperationCanceledException)
@@ -147,6 +165,37 @@ public partial class VncViewerViewModel : ViewModelBase
         StatusMessage = "Disconnected.";
         return StopSessionAsync();
     }
+
+    [RelayCommand(CanExecute = nameof(CanSwitchMonitor))]
+    private Task SwitchMonitorAsync()
+    {
+        var client = _client;
+        if (client is null || !IsConnected)
+        {
+            return Task.CompletedTask;
+        }
+
+        return SafeSend(client, async () =>
+        {
+            try
+            {
+                await client.SendUltraVncSwitchMonitorAsync();
+                await Dispatcher.UIThread.InvokeAsync(() =>
+                {
+                    StatusMessage = "Requested monitor switch (UltraVNC SetSW)…";
+                });
+            }
+            catch (Exception ex) when (ex is not RfbException)
+            {
+                await Dispatcher.UIThread.InvokeAsync(() =>
+                {
+                    StatusMessage = "Switch monitor is not supported by this VNC server.";
+                });
+            }
+        });
+    }
+
+    private bool CanSwitchMonitor() => IsConnected && !IsBusy;
 
     public async Task StopSessionAsync()
     {
