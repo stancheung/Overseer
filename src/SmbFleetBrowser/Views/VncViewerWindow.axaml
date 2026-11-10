@@ -53,6 +53,8 @@
                                Foreground="{DynamicResource Text3}" VerticalAlignment="Center" />
                     <Button Content="&#xE72C;" Classes="icon" Command="{Binding ConnectCommand}"
                             ToolTip.Tip="Reconnect" />
+                    <Button Content="Switch monitor" MinWidth="120" Command="{Binding SwitchMonitorCommand}"
+                            ToolTip.Tip="Cycle monitors / full desktop (UltraVNC SetSW)" />
                     <Button Content="Disconnect" Width="104" Command="{Binding DisconnectCommand}" />
                 </StackPanel>
             </Grid>

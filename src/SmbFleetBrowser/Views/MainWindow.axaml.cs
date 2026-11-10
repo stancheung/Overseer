@@ -28,7 +28,29 @@ public partial class MainWindow : Window
         vm.RequestConfirm += ConfirmAsync;
         vm.RequestFileEditor += ShowFileEditorAsync;
         vm.RequestVncViewer += ShowVncViewerAsync;
+        vm.RequestClearHostSelection += ClearHostSelection;
         _ = vm.RefreshAllCommand.ExecuteAsync(null);
+    }
+
+    private void OnHostsSelectionChanged(object? sender, SelectionChangedEventArgs e)
+    {
+        if (DataContext is not MainViewModel vm || sender is not ListBox listBox)
+        {
+            return;
+        }
+
+        var selected = listBox.SelectedItems is null
+            ? []
+            : listBox.SelectedItems.OfType<HostListItemViewModel>().ToList();
+        vm.SyncHostSelection(selected);
+    }
+
+    private void ClearHostSelection()
+    {
+        if (HostsListBox.SelectedItems is not null)
+        {
+            HostsListBox.SelectedItems.Clear();
+        }
     }
 
     private async Task<IReadOnlyList<string>?> PickUploadFilesAsync()

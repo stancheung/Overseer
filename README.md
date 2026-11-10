@@ -34,7 +34,7 @@ The solution **builds on Linux** (including `-r win-x64`) for CI and cloud agent
 
 1. **Add host** — IP, username, password, share path (see below), optional display name and domain.
 2. **Import CSV** — bulk add hosts (`samples/hosts.sample.csv` uses fake passwords only).
-3. **Sidebar** — lists IP (and display name) with reachability (445 probe / connected / auth error).
+3. **Sidebar** — lists IP (and display name) with reachability (445 probe / connected / auth error). Ctrl- or Shift-click to select multiple hosts; **Delete** removes every selected row after confirmation.
 4. **Click a host** — connects with that row’s credentials and lists files in the main panel.
 5. **Navigate** — double-click folders; **Up** moves to the parent directory; breadcrumb shows the current UNC path.
 6. **Upload** — pick one or more local files and they are copied into the open folder; existing files prompt before being replaced. The folder button copies a whole local folder under its own name, including subfolders, and asks before merging into a folder that already exists.
@@ -69,6 +69,7 @@ usable while it is open.
 - **Input works both ways** — keyboard and mouse (including the wheel) are forwarded; the viewer window must have
   focus for keyboard input.
 - **Fit-to-window** scaling; the window shows the server's desktop name and resolution.
+- **Switch monitor** (UltraVNC servers) — cycles one monitor → next → … → full combined desktop, matching UltraVNC's SetSW toolbar action; the viewer accepts mid-session resizes without reconnecting.
 - **Not supported:** Tight/ZRLE/JPEG-only servers, VNC over TLS/VeNCrypt, clipboard sync. If a server only offers
   those, use its own viewer.
 

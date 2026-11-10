@@ -40,6 +40,8 @@ public partial class MainViewModel : ViewModelBase
     [ObservableProperty]
     private HostListItemViewModel? _selectedHost;
 
+    private IReadOnlyList<HostListItemViewModel> _selectedHosts = [];
+
     [ObservableProperty]
     private SmbFileItemViewModel? _selectedFile;
 
@@ -66,6 +68,7 @@ public partial class MainViewModel : ViewModelBase
     public event Func<string, string, Task<bool>>? RequestConfirm;
     public event Func<FileEditorViewModel, Task<bool>>? RequestFileEditor;
     public event Func<HostRecord, Task>? RequestVncViewer;
+    public event Action? RequestClearHostSelection;
 
     partial void OnSelectedHostChanged(HostListItemViewModel? value)
     {
@@ -73,6 +76,12 @@ public partial class MainViewModel : ViewModelBase
         {
             _ = ConnectToHostAsync(value);
         }
+    }
+
+    /// <summary>Called from the fleet <see cref="Avalonia.Controls.ListBox"/> when the multi-selection changes.</summary>
+    public void SyncHostSelection(IReadOnlyList<HostListItemViewModel> selected)
+    {
+        _selectedHosts = selected;
     }
 
     [RelayCommand]
@@ -223,21 +232,75 @@ public partial class MainViewModel : ViewModelBase
     [RelayCommand]
     private async Task DeleteHostAsync()
     {
-        if (SelectedHost is null)
+        var targets = ResolveDeleteHostTargets();
+        if (targets.Count == 0)
         {
             StatusMessage = "Select a host to delete.";
             return;
         }
 
-        if (_connectedHost?.Id == SelectedHost.Id)
+        if (RequestConfirm is null)
+        {
+            StatusMessage = "Confirmation is not available.";
+            return;
+        }
+
+        var title = targets.Count == 1 ? "Delete host?" : $"Delete {targets.Count} hosts?";
+        if (!await RequestConfirm(title, BuildDeleteHostsConfirmMessage(targets)))
+        {
+            StatusMessage = "Delete cancelled.";
+            return;
+        }
+
+        var deleteIds = targets.Select(h => h.Id).ToHashSet();
+        if (_connectedHost is not null && deleteIds.Contains(_connectedHost.Id))
         {
             await DisconnectAsync();
         }
 
-        _repository.Delete(SelectedHost.Id);
+        foreach (var host in targets)
+        {
+            host.PropertyChanged -= OnHostPropertyChanged;
+            _repository.Delete(host.Id);
+            Hosts.Remove(host);
+        }
+
+        _selectedHosts = [];
         SelectedHost = null;
-        LoadHosts();
-        StatusMessage = "Host deleted.";
+        RequestClearHostSelection?.Invoke();
+        RaiseFleetStats();
+        StatusMessage = targets.Count == 1 ? "Host deleted." : $"{targets.Count} hosts deleted.";
+    }
+
+    private IReadOnlyList<HostListItemViewModel> ResolveDeleteHostTargets()
+    {
+        if (_selectedHosts.Count > 0)
+        {
+            return _selectedHosts;
+        }
+
+        return SelectedHost is not null ? [SelectedHost] : [];
+    }
+
+    private static string BuildDeleteHostsConfirmMessage(IReadOnlyList<HostListItemViewModel> hosts)
+    {
+        if (hosts.Count == 1)
+        {
+            var host = hosts[0];
+            var label = string.IsNullOrWhiteSpace(host.DisplayName)
+                ? host.IpAddress
+                : $"{host.DisplayName} ({host.IpAddress})";
+            return $"\"{label}\" will be removed from the fleet database. This cannot be undone.";
+        }
+
+        var names = hosts
+            .Select(h => string.IsNullOrWhiteSpace(h.DisplayName) ? h.IpAddress : h.DisplayName)
+            .ToList();
+        var listed = names.Count <= 5
+            ? string.Join(", ", names)
+            : string.Join(", ", names.Take(5)) + $", and {names.Count - 5} more";
+
+        return $"{hosts.Count} hosts will be removed from the fleet database ({listed}). This cannot be undone.";
     }
 
     [RelayCommand]

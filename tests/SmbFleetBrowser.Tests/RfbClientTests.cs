@@ -28,7 +28,7 @@ public class RfbClientTests
 
         // The client asked for a 32bpp BGRX layout, so the pixels arrive byte-for-byte.
         Assert.Equal("32bpp/24depth/shift16,8,0", server.ReceivedPixelFormat);
-        Assert.Equal([0, 1], server.ReceivedEncodings);
+        Assert.Equal([0, 1, -223], server.ReceivedEncodings);
         Assert.Equal(server.Pixels, client.Framebuffer);
     }
 
@@ -175,4 +175,47 @@ public class RfbClientTests
     {
         Assert.Equal(0u, X11Keysyms.ToKeysym(Key.None, KeyModifiers.None));
     }
+
+    [Fact]
+    public async Task Switch_monitor_sends_ultravnc_set_sw_bytes()
+    {
+        using var server = new FakeRfbServer(width: 8, height: 8);
+        using var client = new RfbClient();
+        await client.ConnectAsync("127.0.0.1", server.Port, password: null);
+
+        await client.SendUltraVncSwitchMonitorAsync();
+
+        var deadline = DateTime.UtcNow.AddSeconds(5);
+        while (server.ReceivedSetSw is null && DateTime.UtcNow < deadline)
+        {
+            await Task.Delay(20);
+        }
+
+        Assert.Equal(new byte[] { 10, 0, 0, 1, 0, 1 }, server.ReceivedSetSw);
+        Assert.Null(server.ServerError);
+    }
+
+    [Fact]
+    public async Task Resize_framebuffer_message_reallocates_pixels()
+    {
+        using var server = new FakeRfbServer(width: 4, height: 3);
+        server.SendResizeOnSetSw = true;
+        server.AlternateWidth = 6;
+        server.AlternateHeight = 5;
+
+        using var client = new RfbClient();
+        await client.ConnectAsync("127.0.0.1", server.Port, password: null);
+
+        Assert.Equal(4, client.Width);
+        Assert.Equal(3, client.Height);
+
+        await client.SendUltraVncSwitchMonitorAsync();
+        await client.ReadMessageAsync();
+
+        Assert.Equal(6, client.Width);
+        Assert.Equal(5, client.Height);
+        Assert.Equal(6 * 5 * 4, client.Framebuffer.Length);
+        Assert.Null(server.ServerError);
+    }
+
 }

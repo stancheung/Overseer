@@ -46,12 +46,12 @@ internal sealed class FakeRfbServer : IDisposable
     }
 
     public int Port { get; }
-    public int Width { get; }
-    public int Height { get; }
+    public int Width { get; private set; }
+    public int Height { get; private set; }
     public string DesktopName { get; }
 
     /// <summary>BGRX pixels the server sends for a full-screen update.</summary>
-    public byte[] Pixels { get; }
+    public byte[] Pixels { get; private set; }
 
     public ConcurrentQueue<(int X, int Y, int Mask)> PointerEvents { get; } = new();
     public ConcurrentQueue<(uint Keysym, bool Down)> KeyEvents { get; } = new();
@@ -60,6 +60,11 @@ internal sealed class FakeRfbServer : IDisposable
     public bool ClientUsedVncAuth { get; private set; }
     public string? ReceivedPixelFormat { get; private set; }
     public IReadOnlyList<int> ReceivedEncodings { get; private set; } = [];
+    public byte[]? ReceivedSetSw { get; private set; }
+
+    public int AlternateWidth { get; set; }
+    public int AlternateHeight { get; set; }
+    public bool SendResizeOnSetSw { get; set; }
 
     private async Task AcceptAndServeAsync()
     {
@@ -204,6 +209,28 @@ internal sealed class FakeRfbServer : IDisposable
                         {
                             var text = new byte[length];
                             await ReadExactAsync(stream, text).ConfigureAwait(false);
+                        }
+
+                        break;
+                    }
+
+                    case 10: // UltraVNC rfbSetSW
+                    {
+                        var body = new byte[5];
+                        await ReadExactAsync(stream, body).ConfigureAwait(false);
+                        ReceivedSetSw = [10, .. body];
+
+                        if (SendResizeOnSetSw && AlternateWidth > 0 && AlternateHeight > 0)
+                        {
+                            var resize = new byte[6];
+                            resize[0] = 4; // rfbResizeFrameBuffer
+                            BinaryPrimitives.WriteUInt16BigEndian(resize.AsSpan(2), (ushort)AlternateWidth);
+                            BinaryPrimitives.WriteUInt16BigEndian(resize.AsSpan(4), (ushort)AlternateHeight);
+                            await WriteAsync(stream, resize).ConfigureAwait(false);
+
+                            Width = AlternateWidth;
+                            Height = AlternateHeight;
+                            Pixels = new byte[Width * Height * 4];
                         }
 
                         break;
