@@ -91,13 +91,22 @@
                                 ToolTip.Tip="Add host" />
                         <Button Classes="icon" Content="&#xE74D;" Command="{Binding DeleteHostCommand}"
                                 ToolTip.Tip="Delete selected host" />
+                        <Button Classes="icon" Content="&#xE70F;" Command="{Binding EditHostCommand}"
+                                ToolTip.Tip="Edit selected host (SMB + VNC settings)" />
                         <Button Classes="icon" Content="&#xE8E5;" Command="{Binding ImportCsvCommand}"
                                 ToolTip.Tip="Import hosts from CSV" />
                         <Button Classes="icon" Content="&#xE72C;" Command="{Binding RefreshAllCommand}"
                                 ToolTip.Tip="Probe all hosts and reload" />
+                        <Button Classes="icon" Content="&#xE7F4;" Command="{Binding RemoteDesktopCommand}"
+                                ToolTip.Tip="Open the selected host's desktop over VNC" />
                         <Button Classes="icon" Content="&#xE711;" Command="{Binding DisconnectCommand}"
                                 ToolTip.Tip="Disconnect SMB session" />
                     </StackPanel>
+
+                    <CheckBox DockPanel.Dock="Top" Margin="12,0,10,4" FontSize="12"
+                              IsChecked="{Binding UseExternalVncViewer}"
+                              Content="Use installed UltraVNC viewer"
+                              ToolTip.Tip="Open the remote desktop in the locally installed UltraVNC (vncviewer.exe) instead of the built-in viewer" />
 
                     <Border DockPanel.Dock="Top" Height="1" Background="{DynamicResource Line}" Margin="0,0,0,4" />
 
@@ -160,7 +169,7 @@
                         BorderThickness="1" CornerRadius="8"
                         BoxShadow="0 1 2 0 #0D000000"
                         Padding="4">
-                    <Grid ColumnDefinitions="Auto,*,Auto,Auto,Auto,Auto">
+                    <Grid ColumnDefinitions="Auto,*,Auto,Auto,Auto,Auto,Auto">
                         <Button Classes="icon" Content="&#xE74A;" Command="{Binding NavigateUpCommand}"
                                 ToolTip.Tip="Up one folder" />
                         <TextBlock Grid.Column="1" Text="{Binding Breadcrumb}"
@@ -168,16 +177,19 @@
                                    FontSize="12" Foreground="{DynamicResource Text2}"
                                    VerticalAlignment="Center" Margin="8,0"
                                    TextTrimming="CharacterEllipsis" />
-                        <Button Grid.Column="2" Classes="icon" Content="&#xE898;"
+                        <Button Grid.Column="2" Classes="icon" Content="&#xE70F;"
+                                Command="{Binding EditSelectedEntryCommand}"
+                                ToolTip.Tip="Edit the selected text file on the share" />
+                        <Button Grid.Column="3" Classes="icon" Content="&#xE898;"
                                 Command="{Binding UploadFilesCommand}"
                                 ToolTip.Tip="Upload files to this folder" />
-                        <Button Grid.Column="3" Classes="icon" Content="&#xE8F4;"
+                        <Button Grid.Column="4" Classes="icon" Content="&#xE8F4;"
                                 Command="{Binding UploadFolderCommand}"
                                 ToolTip.Tip="Upload a folder and its contents" />
-                        <Button Grid.Column="4" Classes="icon" Content="&#xE74D;"
+                        <Button Grid.Column="5" Classes="icon" Content="&#xE74D;"
                                 Command="{Binding DeleteSelectedEntryCommand}"
                                 ToolTip.Tip="Delete selected item" />
-                        <TextBlock Grid.Column="5" Text="{Binding FileCountLabel}"
+                        <TextBlock Grid.Column="6" Text="{Binding FileCountLabel}"
                                    FontSize="12" Foreground="{DynamicResource Text3}"
                                    VerticalAlignment="Center" Margin="8,0,10,0" />
                     </Grid>
@@ -273,7 +285,7 @@
                                VerticalAlignment="Center" />
                     <TextBlock Text="·" FontSize="12" Foreground="{DynamicResource Text3}"
                                VerticalAlignment="Center" />
-                    <TextBlock Text="DPAPI (current user) · SQLite · TCP 445"
+                    <TextBlock Text="DPAPI (current user) · SQLite · TCP 445 · VNC 5900"
                                FontSize="12" Foreground="{DynamicResource Text3}" VerticalAlignment="Center" />
                 </StackPanel>
                 <Border Grid.Column="1" IsVisible="{Binding IsBusy}"

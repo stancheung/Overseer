@@ -6,6 +6,7 @@ Avalonia desktop app for browsing the same SMB share layout across many Windows 
 
 - **OS:** Windows 10/11 or Windows Server (SMB + DPAPI). The app is intended to run on your admin/jump machine on the LAN.
 - **Network:** TCP **445** open to each target host (SMB). Sidebar status uses a quick port-445 probe; browsing uses authenticated SMB.
+- **Remote desktop (optional):** TCP **5900** (or the per-host VNC port) open to hosts you want to view over VNC.
 - **.NET:** [.NET 9 SDK](https://dotnet.microsoft.com/download) on the build/run machine.
 
 ## Build & run (Windows Server / Win11)
@@ -38,8 +39,41 @@ The solution **builds on Linux** (including `-r win-x64`) for CI and cloud agent
 5. **Navigate** — double-click folders; **Up** moves to the parent directory; breadcrumb shows the current UNC path.
 6. **Upload** — pick one or more local files and they are copied into the open folder; existing files prompt before being replaced. The folder button copies a whole local folder under its own name, including subfolders, and asks before merging into a folder that already exists.
 7. **Delete** — select a file or folder and press the trash button; a confirmation dialog appears first. Non-empty folders are deleted with their contents after the dialog spells out how many items will go.
-8. **Refresh** — re-probes all hosts and reloads the current folder when connected.
-9. **Disconnect** — closes the SMB session.
+8. **Edit** — select a text file and press the pencil (or double-click it) to open it in the built-in editor; **Save** (Ctrl+S) writes it back to the share. See [Editing files](#editing-files-on-the-share).
+9. **Remote desktop** — select a host and press the monitor button to open that machine's desktop over VNC. See [Remote desktop (VNC)](#remote-desktop-vnc).
+10. **Refresh** — re-probes all hosts and reloads the current folder when connected.
+11. **Disconnect** — closes the SMB session.
+
+### Editing files on the share
+
+The pencil button (or a double-click on a file) opens the file in an in-app editor, so a config file can be changed
+without leaving the app or mapping a drive.
+
+- **Text only, up to 2 MB.** Binary files and larger files are refused with a message instead of being loaded.
+- **Format is preserved.** The editor detects the file's encoding (UTF-8 with or without BOM, UTF-16 LE/BE, or
+  ISO-8859-1 for ANSI files) and its line endings (CRLF, LF or CR). Saving writes the text back with the same
+  encoding, BOM and line endings — a Unix-style `.conf` keeps LF on a Windows share.
+- **Nothing is written until you press Save.** Closing the window with unsaved edits asks first.
+- **Reload** re-reads the file from the share (also asks before discarding edits).
+- The editor writes with the credentials of the current SMB session, so the share ACL applies as usual. It replaces
+  the whole file, so read-only files fail with the server's access error.
+
+### Remote desktop (VNC)
+
+Each host can carry a VNC port (default **5900**) and an optional VNC password, both set in the host editor.
+Selecting a host and pressing the monitor button opens its desktop in a separate window; the file browser stays
+usable while it is open.
+
+- **Built-in RFB 3.8 client** — no external VNC viewer required. Security types: *None* and *VNC authentication*
+  (DES challenge). Encoding: **raw** (plus copy-rect), which every mainstream server supports.
+- **Input works both ways** — keyboard and mouse (including the wheel) are forwarded; the viewer window must have
+  focus for keyboard input.
+- **Fit-to-window** scaling; the window shows the server's desktop name and resolution.
+- **Not supported:** Tight/ZRLE/JPEG-only servers, VNC over TLS/VeNCrypt, clipboard sync. If a server only offers
+  those, use its own viewer.
+
+> VNC authentication is DES-based and weak. Only use it on a trusted LAN, or tunnel it. The stored VNC password is
+> encrypted with DPAPI on disk, but it is sent to the server with the RFB challenge — exactly like any other viewer.
 
 Share path format:
 
@@ -72,12 +106,17 @@ SQLite file:
 %LOCALAPPDATA%\SmbFleetBrowser\hosts.db
 ```
 
-Schema columns: `IpAddress`, `Username`, `PasswordBlob` (encrypted), `SharePath`, optional `DisplayName`, `Domain`, `CreatedAt`.
+Schema columns: `IpAddress`, `Username`, `PasswordBlob` (encrypted), `SharePath`, optional `DisplayName`, `Domain`,
+`VncPort`, `VncPasswordBlob` (encrypted), `CreatedAt`.
+
+Databases created by older versions are migrated in place on startup: the two VNC columns are added with
+`ALTER TABLE` when they are missing, and existing rows keep working with the default VNC port 5900.
 
 ## Security
 
 - Passwords are encrypted at rest with **Windows DPAPI** (`CurrentUser` scope) via `System.Security.Cryptography.ProtectedData`.
 - Only the same Windows user profile that saved the database can decrypt passwords.
+- The optional VNC password is protected the same way (`VncPasswordBlob`).
 - Do not commit real credentials; use the sample CSV pattern for testing.
 
 ## SMB library choice
@@ -98,18 +137,21 @@ SmbFleetBrowser.sln
 src/SmbFleetBrowser/
   Data/           SQLite host repository
   Models/
-  Services/       DPAPI, CSV import, SMB (Windows WNet)
+  Services/       DPAPI, CSV import, SMB (Windows WNet), text-file codec, RFB/VNC client
   ViewModels/     CommunityToolkit.Mvvm
-  Views/          Main window + host editor
+  Views/          Main window, host editor, remote file editor, VNC viewer
 samples/
   hosts.sample.csv
 ```
 
 ## v1 scope
 
-Included: host CRUD, CSV import, sidebar status, connect/browse/disconnect, upload into the open folder, delete file or folder with contents (confirmation spells out the item count).
+Included: host CRUD, CSV import, sidebar status, connect/browse/disconnect, upload into the open folder, delete file
+or folder with contents (confirmation spells out the item count), in-place text-file editing with encoding preserved,
+and remote desktop viewing over VNC.
 
-Not included: copy/move between hosts, cross-host search, Windows service.
+Not included: copy/move between hosts, cross-host search, Windows service, bulk edit across hosts, Tight/ZRLE
+encodings or VNC clipboard sync.
 
 ## License
 

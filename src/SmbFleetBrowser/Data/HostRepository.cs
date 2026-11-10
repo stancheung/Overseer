@@ -22,7 +22,7 @@ public sealed class HostRepository
         using var command = connection.CreateCommand();
         command.CommandText =
             """
-            SELECT Id, IpAddress, Username, PasswordBlob, SharePath, DisplayName, Domain, CreatedAt
+            SELECT Id, IpAddress, Username, PasswordBlob, SharePath, DisplayName, Domain, CreatedAt, VncPort, VncPasswordBlob
             FROM Hosts
             ORDER BY IpAddress;
             """;
@@ -43,7 +43,7 @@ public sealed class HostRepository
         using var command = connection.CreateCommand();
         command.CommandText =
             """
-            SELECT Id, IpAddress, Username, PasswordBlob, SharePath, DisplayName, Domain, CreatedAt
+            SELECT Id, IpAddress, Username, PasswordBlob, SharePath, DisplayName, Domain, CreatedAt, VncPort, VncPasswordBlob
             FROM Hosts
             WHERE Id = $id;
             """;
@@ -59,8 +59,8 @@ public sealed class HostRepository
         using var command = connection.CreateCommand();
         command.CommandText =
             """
-            INSERT INTO Hosts (IpAddress, Username, PasswordBlob, SharePath, DisplayName, Domain, CreatedAt)
-            VALUES ($ip, $user, $pass, $share, $display, $domain, $created);
+            INSERT INTO Hosts (IpAddress, Username, PasswordBlob, SharePath, DisplayName, Domain, CreatedAt, VncPort, VncPasswordBlob)
+            VALUES ($ip, $user, $pass, $share, $display, $domain, $created, $vncport, $vncpass);
             SELECT last_insert_rowid();
             """;
         BindUpsert(command, host);
@@ -80,7 +80,9 @@ public sealed class HostRepository
                 PasswordBlob = $pass,
                 SharePath = $share,
                 DisplayName = $display,
-                Domain = $domain
+                Domain = $domain,
+                VncPort = $vncport,
+                VncPasswordBlob = $vncpass
             WHERE Id = $id;
             """;
         command.Parameters.AddWithValue("$id", id);
@@ -123,11 +125,38 @@ public sealed class HostRepository
                 SharePath TEXT NOT NULL,
                 DisplayName TEXT,
                 Domain TEXT,
-                CreatedAt TEXT NOT NULL
+                CreatedAt TEXT NOT NULL,
+                VncPort INTEGER,
+                VncPasswordBlob BLOB
             );
             CREATE INDEX IF NOT EXISTS IX_Hosts_IpAddress ON Hosts(IpAddress);
             """;
         command.ExecuteNonQuery();
+
+        // Databases created before remote desktop support get the VNC columns added in place.
+        EnsureColumn(connection, "VncPort", "INTEGER");
+        EnsureColumn(connection, "VncPasswordBlob", "BLOB");
+    }
+
+    private static void EnsureColumn(SqliteConnection connection, string columnName, string columnType)
+    {
+        using var info = connection.CreateCommand();
+        info.CommandText = "PRAGMA table_info(Hosts);";
+
+        using (var reader = info.ExecuteReader())
+        {
+            while (reader.Read())
+            {
+                if (string.Equals(reader.GetString(1), columnName, StringComparison.OrdinalIgnoreCase))
+                {
+                    return;
+                }
+            }
+        }
+
+        using var alter = connection.CreateCommand();
+        alter.CommandText = $"ALTER TABLE Hosts ADD COLUMN {columnName} {columnType};";
+        alter.ExecuteNonQuery();
     }
 
     private SqliteConnection Open()
@@ -149,7 +178,9 @@ public sealed class HostRepository
             SharePath = reader.GetString(4),
             DisplayName = reader.IsDBNull(5) ? null : reader.GetString(5),
             Domain = reader.IsDBNull(6) ? null : reader.GetString(6),
-            CreatedAt = DateTimeOffset.Parse(reader.GetString(7), null, System.Globalization.DateTimeStyles.RoundtripKind)
+            CreatedAt = DateTimeOffset.Parse(reader.GetString(7), null, System.Globalization.DateTimeStyles.RoundtripKind),
+            VncPort = reader.IsDBNull(8) ? null : reader.GetInt32(8),
+            VncPassword = reader.IsDBNull(9) ? null : _passwordProtector.Unprotect((byte[])reader.GetValue(9))
         };
     }
 
@@ -161,5 +192,11 @@ public sealed class HostRepository
         command.Parameters.AddWithValue("$share", host.SharePath.Trim());
         command.Parameters.AddWithValue("$display", (object?)host.DisplayName ?? DBNull.Value);
         command.Parameters.AddWithValue("$domain", (object?)host.Domain ?? DBNull.Value);
+        command.Parameters.AddWithValue("$vncport", (object?)host.VncPort ?? DBNull.Value);
+        command.Parameters.AddWithValue(
+            "$vncpass",
+            string.IsNullOrWhiteSpace(host.VncPassword)
+                ? DBNull.Value
+                : _passwordProtector.Protect(host.VncPassword));
     }
 }

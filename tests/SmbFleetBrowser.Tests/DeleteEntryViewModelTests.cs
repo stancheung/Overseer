@@ -155,5 +155,17 @@ public class DeleteEntryViewModelTests : IDisposable
         }
 
         public Task<bool> ExistsAsync(string uncPath, CancellationToken cancellationToken = default) => Task.FromResult(false);
+
+        public Task<RemoteTextDocument> ReadTextFileAsync(string filePath, CancellationToken cancellationToken = default) =>
+            Task.FromResult(new RemoteTextDocument
+            {
+                FullPath = filePath,
+                Text = string.Empty,
+                EncodingName = "utf-8",
+                LineEnding = "\r\n"
+            });
+
+        public Task WriteTextFileAsync(RemoteTextDocument document, string text, CancellationToken cancellationToken = default) =>
+            Task.CompletedTask;
     }
 }

@@ -16,6 +16,11 @@ public partial class MainViewModel : ViewModelBase
     private string? _currentDirectoryUnc;
     private CancellationTokenSource? _busyCts;
 
+    [ObservableProperty]
+    private bool _useExternalVncViewer = ViewerSettings.Load().UseExternalVncViewer;
+
+    partial void OnUseExternalVncViewerChanged(bool value) => new ViewerSettings { UseExternalVncViewer = value }.Save();
+
     public MainViewModel(HostRepository repository, ISmbConnectionService smb)
     {
         _repository = repository;
@@ -59,6 +64,8 @@ public partial class MainViewModel : ViewModelBase
     public event Func<Task<IReadOnlyList<string>?>>? RequestUploadFiles;
     public event Func<Task<string?>>? RequestUploadFolder;
     public event Func<string, string, Task<bool>>? RequestConfirm;
+    public event Func<FileEditorViewModel, Task<bool>>? RequestFileEditor;
+    public event Func<HostRecord, Task>? RequestVncViewer;
 
     partial void OnSelectedHostChanged(HostListItemViewModel? value)
     {
@@ -191,7 +198,9 @@ public partial class MainViewModel : ViewModelBase
             Password = record.Password,
             SharePath = record.SharePath,
             DisplayName = record.DisplayName,
-            Domain = record.Domain
+            Domain = record.Domain,
+            VncPort = record.VncPort?.ToString() ?? string.Empty,
+            VncPassword = record.VncPassword ?? string.Empty
         };
 
         if (RequestHostEditor is null || !await RequestHostEditor(editor))
@@ -503,6 +512,102 @@ public partial class MainViewModel : ViewModelBase
         }
     }
 
+    [RelayCommand]
+    private async Task EditSelectedEntryAsync() => await EditEntryAsync(SelectedFile);
+
+    /// <summary>Opens the in-app text editor for a file on the share (config file editing).</summary>
+    [RelayCommand]
+    private async Task EditEntryAsync(SmbFileItemViewModel? entry)
+    {
+        entry ??= SelectedFile;
+
+        if (entry is null)
+        {
+            StatusMessage = "Select a text file to edit.";
+            return;
+        }
+
+        if (entry.IsDirectory)
+        {
+            StatusMessage = "Only files can be edited. Open the folder first.";
+            return;
+        }
+
+        if (RequestFileEditor is null)
+        {
+            StatusMessage = "The editor is not available.";
+            return;
+        }
+
+        var editor = new FileEditorViewModel(_smb, entry);
+        var saved = await RequestFileEditor(editor);
+
+        if (saved && _currentDirectoryUnc is not null && _smb.IsConnected)
+        {
+            try
+            {
+                await ReloadDirectoryAsync();
+                StatusMessage = $"Saved {entry.Name} to the share.";
+            }
+            catch (Exception ex)
+            {
+                StatusMessage = ex.Message;
+            }
+        }
+    }
+
+    /// <summary>Opens the VNC remote desktop for the selected host.</summary>
+    [RelayCommand]
+    private async Task RemoteDesktopAsync()
+    {
+        if (SelectedHost is null)
+        {
+            StatusMessage = "Select a host to open its desktop.";
+            return;
+        }
+
+        var record = _repository.GetById(SelectedHost.Id);
+        if (record is null)
+        {
+            StatusMessage = "Host not found in database.";
+            return;
+        }
+
+        if (UseExternalVncViewer)
+        {
+            LaunchExternalVncViewer(record);
+            return;
+        }
+
+        if (RequestVncViewer is null)
+        {
+            StatusMessage = "The VNC viewer is not available.";
+            return;
+        }
+
+        await RequestVncViewer(record);
+    }
+
+    private void LaunchExternalVncViewer(HostRecord record)
+    {
+        var exePath = UltraVncLauncher.FindVncViewer();
+        if (exePath is null)
+        {
+            StatusMessage = "UltraVNC vncviewer.exe was not found; tick off the UltraVNC option to use the built-in viewer.";
+            return;
+        }
+
+        try
+        {
+            UltraVncLauncher.Launch(exePath, record);
+            StatusMessage = $"Opened UltraVNC viewer for {record.IpAddress}:{record.EffectiveVncPort}.";
+        }
+        catch (Exception ex)
+        {
+            StatusMessage = $"Failed to launch UltraVNC viewer: {ex.Message}";
+        }
+    }
+
     private static string BuildUploadSummary(int uploaded, int skipped, IReadOnlyList<string> failures)
     {
         var parts = new List<string>();
@@ -626,7 +731,9 @@ public partial class MainViewModel : ViewModelBase
         Password = editor.Password,
         SharePath = editor.SharePath.Trim(),
         DisplayName = string.IsNullOrWhiteSpace(editor.DisplayName) ? null : editor.DisplayName.Trim(),
-        Domain = string.IsNullOrWhiteSpace(editor.Domain) ? null : editor.Domain.Trim()
+        Domain = string.IsNullOrWhiteSpace(editor.Domain) ? null : editor.Domain.Trim(),
+        VncPort = editor.ParseVncPort(),
+        VncPassword = string.IsNullOrWhiteSpace(editor.VncPassword) ? null : editor.VncPassword
     };
 
     private async Task RunBusyAsync(Func<CancellationToken, Task> action)

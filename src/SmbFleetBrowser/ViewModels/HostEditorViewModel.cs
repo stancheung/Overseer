@@ -23,6 +23,12 @@ public partial class HostEditorViewModel : ViewModelBase
     private string? _domain;
 
     [ObservableProperty]
+    private string _vncPort = "5900";
+
+    [ObservableProperty]
+    private string? _vncPassword;
+
+    [ObservableProperty]
     private string? _validationMessage;
 
     public bool IsEdit { get; init; }
@@ -66,8 +72,26 @@ public partial class HostEditorViewModel : ViewModelBase
             return false;
         }
 
+        if (!string.IsNullOrWhiteSpace(VncPort) && ParseVncPort() is null)
+        {
+            error = "VNC port must be a whole number between 1 and 65535 (leave it empty for 5900).";
+            ValidationMessage = error;
+            return false;
+        }
+
         error = null;
         ValidationMessage = null;
         return true;
+    }
+
+    /// <summary>Null means "use the default port"; an unparsable value is rejected by <see cref="TryValidate"/>.</summary>
+    public int? ParseVncPort()
+    {
+        if (string.IsNullOrWhiteSpace(VncPort))
+        {
+            return null;
+        }
+
+        return int.TryParse(VncPort.Trim(), out var port) && port is > 0 and <= 65535 ? port : null;
     }
 }

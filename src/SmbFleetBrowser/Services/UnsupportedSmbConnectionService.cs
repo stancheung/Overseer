@@ -29,4 +29,10 @@ public sealed class UnsupportedSmbConnectionService : ISmbConnectionService
 
     public Task<bool> ExistsAsync(string uncPath, CancellationToken cancellationToken = default) =>
         Task.FromException<bool>(new PlatformNotSupportedException("SMB access requires Windows."));
+
+    public Task<RemoteTextDocument> ReadTextFileAsync(string filePath, CancellationToken cancellationToken = default) =>
+        Task.FromException<RemoteTextDocument>(new PlatformNotSupportedException("Remote file editing requires Windows."));
+
+    public Task WriteTextFileAsync(RemoteTextDocument document, string text, CancellationToken cancellationToken = default) =>
+        Task.FromException(new PlatformNotSupportedException("Remote file editing requires Windows."));
 }

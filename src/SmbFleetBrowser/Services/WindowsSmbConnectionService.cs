@@ -187,6 +187,35 @@ public sealed class WindowsSmbConnectionService : ISmbConnectionService
         return Task.FromResult(File.Exists(uncPath) || Directory.Exists(uncPath));
     }
 
+    public Task<RemoteTextDocument> ReadTextFileAsync(string filePath, CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        var info = new FileInfo(filePath);
+        if (!info.Exists)
+        {
+            throw new FileNotFoundException($"File not found: {filePath}", filePath);
+        }
+
+        if (info.Length > TextFileCodec.MaxEditableBytes)
+        {
+            throw new InvalidOperationException(
+                $"\"{info.Name}\" is {info.Length / (1024.0 * 1024.0):0.#} MB. The editor opens text files up to 2 MB.");
+        }
+
+        var bytes = File.ReadAllBytes(filePath);
+        return Task.FromResult(TextFileCodec.Decode(filePath, bytes, info.LastWriteTimeUtc));
+    }
+
+    public Task WriteTextFileAsync(RemoteTextDocument document, string text, CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        var bytes = TextFileCodec.Encode(document, text);
+        File.WriteAllBytes(document.FullPath, bytes);
+        return Task.CompletedTask;
+    }
+
     private void DisconnectInternal()
     {
         if (_connectedResource is null)
