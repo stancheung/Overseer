@@ -43,6 +43,7 @@ public partial class MainViewModel : ViewModelBase
     private HostListItemViewModel? _selectedHost;
 
     private IReadOnlyList<HostListItemViewModel> _selectedHosts = [];
+    private IReadOnlyList<SmbFileItemViewModel> _selectedFiles = [];
 
     [ObservableProperty]
     private SmbFileItemViewModel? _selectedFile;
@@ -61,12 +62,20 @@ public partial class MainViewModel : ViewModelBase
     public int ConnectedCount => Hosts.Count(h => h.Reachability == HostReachability.Connected);
     public bool HasNoHosts => Hosts.Count == 0;
     public bool IsEmpty => Files.Count == 0;
-    public string FileCountLabel => Files.Count == 0 ? "No entries" : $"{Files.Count} entries";
+    public string FileCountLabel
+    {
+        get
+        {
+            var entries = Files.Count == 0 ? "No entries" : $"{Files.Count} entries";
+            var selected = ResolveSelectedFiles().Count;
+            return selected > 1 ? $"{selected} selected · {entries}" : entries;
+        }
+    }
 
     public bool IsConnectedToHost => _connectedHost is not null && _smb.IsConnected;
     public bool IsShareListView => _currentDirectoryUnc is not null && UncPathBuilder.IsServerUnc(_currentDirectoryUnc);
     public bool CanTransferFiles => IsConnectedToHost && _currentDirectoryUnc is not null && !IsShareListView;
-    public bool CanDownload => CanTransferFiles && SelectedFile is { IsShare: false };
+    public bool CanDownload => CanTransferFiles && ResolveSelectedFiles().Any(entry => !entry.IsShare);
 
     public event Func<HostEditorViewModel, Task<bool>>? RequestHostEditor;
     public event Func<Task<string?>>? RequestCsvFile;
@@ -77,6 +86,7 @@ public partial class MainViewModel : ViewModelBase
     public event Func<FileEditorViewModel, Task<bool>>? RequestFileEditor;
     public event Func<HostRecord, Task>? RequestVncViewer;
     public event Action? RequestClearHostSelection;
+    public event Action? RequestClearFileSelection;
 
     partial void OnSelectedHostChanged(HostListItemViewModel? value)
     {
@@ -89,6 +99,7 @@ public partial class MainViewModel : ViewModelBase
     partial void OnSelectedFileChanged(SmbFileItemViewModel? value)
     {
         OnPropertyChanged(nameof(CanDownload));
+        OnPropertyChanged(nameof(FileCountLabel));
         DownloadSelectedEntryCommand.NotifyCanExecuteChanged();
     }
 
@@ -96,6 +107,15 @@ public partial class MainViewModel : ViewModelBase
     public void SyncHostSelection(IReadOnlyList<HostListItemViewModel> selected)
     {
         _selectedHosts = selected;
+    }
+
+    /// <summary>Called from the file <see cref="Avalonia.Controls.ListBox"/> when the multi-selection changes.</summary>
+    public void SyncFileSelection(IReadOnlyList<SmbFileItemViewModel> selected)
+    {
+        _selectedFiles = selected;
+        OnPropertyChanged(nameof(CanDownload));
+        OnPropertyChanged(nameof(FileCountLabel));
+        DownloadSelectedEntryCommand.NotifyCanExecuteChanged();
     }
 
     [RelayCommand]
@@ -165,6 +185,7 @@ public partial class MainViewModel : ViewModelBase
                 _currentDirectoryUnc = null;
                 _configuredShareRoot = null;
                 Files.Clear();
+                ClearFileSelection();
                 AddressBar = string.Empty;
                 ResetHostConnectionStates();
                 StatusMessage = "Disconnected.";
@@ -451,8 +472,8 @@ public partial class MainViewModel : ViewModelBase
     [RelayCommand(CanExecute = nameof(CanDownload))]
     private async Task DownloadSelectedEntryAsync()
     {
-        var entry = SelectedFile;
-        if (entry is null || entry.IsShare)
+        var targets = ResolveSelectedFiles().Where(entry => !entry.IsShare).ToList();
+        if (targets.Count == 0)
         {
             StatusMessage = "Select a file or folder to download.";
             return;
@@ -470,12 +491,14 @@ public partial class MainViewModel : ViewModelBase
             return;
         }
 
-        var localTarget = entry.IsDirectory
-            ? UncPathBuilder.CombineDownloadDirectory(destinationRoot, entry.FullPath)
-            : UncPathBuilder.CombineDownloadFile(destinationRoot, entry.FullPath);
-
-        try
+        var planned = new List<SmbFileItemViewModel>();
+        var skipped = 0;
+        foreach (var entry in targets)
         {
+            var localTarget = entry.IsDirectory
+                ? UncPathBuilder.CombineDownloadDirectory(destinationRoot, entry.FullPath)
+                : UncPathBuilder.CombineDownloadFile(destinationRoot, entry.FullPath);
+
             if (File.Exists(localTarget) || Directory.Exists(localTarget))
             {
                 var replace = RequestConfirm is not null
@@ -487,31 +510,70 @@ public partial class MainViewModel : ViewModelBase
 
                 if (!replace)
                 {
-                    StatusMessage = "Download cancelled.";
-                    return;
+                    if (targets.Count == 1)
+                    {
+                        StatusMessage = "Download cancelled.";
+                        return;
+                    }
+
+                    skipped++;
+                    continue;
                 }
             }
 
+            planned.Add(entry);
+        }
+
+        var downloaded = 0;
+        var failures = new List<string>();
+        try
+        {
             await RunBusyAsync(async ct =>
             {
-                if (entry.IsDirectory)
+                foreach (var entry in planned)
                 {
-                    await _smb.DownloadDirectoryAsync(entry.FullPath, destinationRoot, overwrite: true, ct);
-                }
-                else
-                {
-                    await _smb.DownloadFileAsync(entry.FullPath, destinationRoot, overwrite: true, ct);
+                    try
+                    {
+                        if (entry.IsDirectory)
+                        {
+                            await _smb.DownloadDirectoryAsync(entry.FullPath, destinationRoot, overwrite: true, ct);
+                        }
+                        else
+                        {
+                            await _smb.DownloadFileAsync(entry.FullPath, destinationRoot, overwrite: true, ct);
+                        }
+
+                        downloaded++;
+                    }
+                    catch (Exception ex)
+                    {
+                        failures.Add($"{entry.Name}: {ex.Message}");
+                    }
                 }
             });
-
-            StatusMessage = entry.IsDirectory
-                ? $"Downloaded folder \"{entry.Name}\"."
-                : $"Downloaded \"{entry.Name}\".";
         }
         catch (Exception ex)
         {
             StatusMessage = $"Download failed: {ex.Message}";
+            return;
         }
+
+        if (targets.Count == 1 && downloaded == 1 && failures.Count == 0)
+        {
+            var entry = targets[0];
+            StatusMessage = entry.IsDirectory
+                ? $"Downloaded folder \"{entry.Name}\"."
+                : $"Downloaded \"{entry.Name}\".";
+            return;
+        }
+
+        if (targets.Count == 1 && failures.Count > 0)
+        {
+            StatusMessage = $"Download failed: {failures[0]}";
+            return;
+        }
+
+        StatusMessage = BuildTransferSummary("downloaded", downloaded, skipped, failures);
     }
 
     [RelayCommand]
@@ -639,22 +701,30 @@ public partial class MainViewModel : ViewModelBase
     [RelayCommand]
     private async Task DeleteSelectedEntryAsync()
     {
-        var entry = SelectedFile;
-        if (entry is null)
+        var selected = ResolveSelectedFiles();
+        var targets = selected.Where(entry => !entry.IsShare).ToList();
+        if (targets.Count == 0)
         {
-            StatusMessage = "Select a file or folder to delete.";
+            StatusMessage = selected.Count > 0
+                ? "Disk shares cannot be deleted from the share list."
+                : "Select a file or folder to delete.";
             return;
         }
 
+        if (targets.Count == 1)
+        {
+            await DeleteSingleEntryAsync(targets[0]);
+            return;
+        }
+
+        await DeleteManyEntriesAsync(targets);
+    }
+
+    private async Task DeleteSingleEntryAsync(SmbFileItemViewModel entry)
+    {
         if (RequestConfirm is null)
         {
             StatusMessage = "Confirmation is not available.";
-            return;
-        }
-
-        if (entry.IsShare)
-        {
-            StatusMessage = "Disk shares cannot be deleted from the share list.";
             return;
         }
 
@@ -695,7 +765,7 @@ public partial class MainViewModel : ViewModelBase
         try
         {
             await RunBusyAsync(ct => _smb.DeleteEntryAsync(entry.ToEntry(), recursive, ct));
-            SelectedFile = null;
+            ClearFileSelection();
             await ReloadDirectoryAsync();
             StatusMessage = recursive
                 ? $"Deleted \"{entry.Name}\" and its contents."
@@ -707,8 +777,90 @@ public partial class MainViewModel : ViewModelBase
         }
     }
 
+    private async Task DeleteManyEntriesAsync(IReadOnlyList<SmbFileItemViewModel> targets)
+    {
+        if (RequestConfirm is null)
+        {
+            StatusMessage = "Confirmation is not available.";
+            return;
+        }
+
+        var plans = new List<(SmbFileItemViewModel Entry, bool Recursive)>();
+        try
+        {
+            foreach (var entry in targets)
+            {
+                var recursive = false;
+                if (entry.IsDirectory)
+                {
+                    var children = await _smb.ListDirectoryAsync(entry.FullPath);
+                    recursive = children.Count > 0;
+                }
+
+                plans.Add((entry, recursive));
+            }
+        }
+        catch (Exception ex)
+        {
+            StatusMessage = $"Could not inspect folder: {ex.Message}";
+            return;
+        }
+
+        var confirmed = await RequestConfirm(
+            $"Delete {targets.Count} items?",
+            BuildDeleteFilesConfirmMessage(targets));
+
+        if (!confirmed)
+        {
+            StatusMessage = "Delete cancelled.";
+            return;
+        }
+
+        var deleted = 0;
+        string? firstError = null;
+        try
+        {
+            await RunBusyAsync(async ct =>
+            {
+                foreach (var (entry, recursive) in plans)
+                {
+                    try
+                    {
+                        await _smb.DeleteEntryAsync(entry.ToEntry(), recursive, ct);
+                        deleted++;
+                    }
+                    catch (Exception ex)
+                    {
+                        firstError ??= $"{entry.Name}: {ex.Message}";
+                    }
+                }
+            });
+        }
+        catch (Exception ex)
+        {
+            StatusMessage = $"Delete failed: {ex.Message}";
+            return;
+        }
+
+        ClearFileSelection();
+        await ReloadDirectoryAsync();
+        StatusMessage = firstError is null
+            ? $"Deleted {deleted} items."
+            : $"Deleted {deleted} items. {firstError}";
+    }
+
     [RelayCommand]
-    private async Task EditSelectedEntryAsync() => await EditEntryAsync(SelectedFile);
+    private async Task EditSelectedEntryAsync()
+    {
+        var selected = ResolveSelectedFiles();
+        if (selected.Count > 1)
+        {
+            StatusMessage = "Select a single file to edit.";
+            return;
+        }
+
+        await EditEntryAsync(selected.Count == 1 ? selected[0] : null);
+    }
 
     /// <summary>Opens the in-app text editor for a file on the share (config file editing).</summary>
     [RelayCommand]
@@ -805,6 +957,61 @@ public partial class MainViewModel : ViewModelBase
         }
     }
 
+    private IReadOnlyList<SmbFileItemViewModel> ResolveSelectedFiles()
+    {
+        if (_selectedFiles.Count > 0)
+        {
+            return _selectedFiles;
+        }
+
+        return SelectedFile is not null ? [SelectedFile] : [];
+    }
+
+    private void ClearFileSelection()
+    {
+        _selectedFiles = [];
+        SelectedFile = null;
+        RequestClearFileSelection?.Invoke();
+        OnPropertyChanged(nameof(FileCountLabel));
+        OnPropertyChanged(nameof(CanDownload));
+        DownloadSelectedEntryCommand.NotifyCanExecuteChanged();
+    }
+
+    private static string BuildDeleteFilesConfirmMessage(IReadOnlyList<SmbFileItemViewModel> files)
+    {
+        var names = files.Select(file => file.Name).ToList();
+        var listed = names.Count <= 5
+            ? string.Join(", ", names)
+            : string.Join(", ", names.Take(5)) + $", and {names.Count - 5} more";
+        var folderNote = files.Any(file => file.IsDirectory)
+            ? " Folders are deleted with everything inside them."
+            : string.Empty;
+        return $"{files.Count} items will be permanently deleted from this share ({listed}).{folderNote} This cannot be undone.";
+    }
+
+    private static string BuildTransferSummary(string verb, int completed, int skipped, IReadOnlyList<string> failures)
+    {
+        var parts = new List<string>();
+        if (completed > 0)
+        {
+            parts.Add($"{verb} {completed} item(s)");
+        }
+
+        if (skipped > 0)
+        {
+            parts.Add($"skipped {skipped}");
+        }
+
+        if (failures.Count > 0)
+        {
+            parts.Add($"{failures.Count} failed ({failures[0]})");
+        }
+
+        return parts.Count == 0
+            ? "Nothing transferred."
+            : char.ToUpperInvariant(parts[0][0]) + string.Join(" · ", parts).Substring(1) + ".";
+    }
+
     private static string BuildUploadSummary(int uploaded, int skipped, IReadOnlyList<string> failures)
     {
         var parts = new List<string>();
@@ -880,6 +1087,7 @@ public partial class MainViewModel : ViewModelBase
         catch (Exception ex)
         {
             Files.Clear();
+            ClearFileSelection();
             AddressBar = string.Empty;
             _connectedHost = null;
             _currentDirectoryUnc = null;
@@ -903,6 +1111,7 @@ public partial class MainViewModel : ViewModelBase
 
         var entries = await _smb.ListDirectoryAsync(_currentDirectoryUnc, cancellationToken);
         Files.Clear();
+        ClearFileSelection();
         foreach (var entry in entries)
         {
             Files.Add(SmbFileItemViewModel.FromEntry(entry));

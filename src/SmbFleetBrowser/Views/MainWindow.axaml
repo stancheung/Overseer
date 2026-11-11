@@ -193,7 +193,7 @@
                         <Button Grid.Column="5" Classes="icon" Content="&#xE896;"
                                 Command="{Binding DownloadSelectedEntryCommand}"
                                 IsEnabled="{Binding CanDownload}"
-                                ToolTip.Tip="Download the selected file or folder" />
+                                ToolTip.Tip="Download the selected files or folders" />
                         <Button Grid.Column="6" Classes="icon" Content="&#xE898;"
                                 Command="{Binding UploadFilesCommand}"
                                 IsEnabled="{Binding CanTransferFiles}"
@@ -204,7 +204,7 @@
                                 ToolTip.Tip="Upload a folder and its contents" />
                         <Button Grid.Column="8" Classes="icon" Content="&#xE74D;"
                                 Command="{Binding DeleteSelectedEntryCommand}"
-                                ToolTip.Tip="Delete selected item" />
+                                ToolTip.Tip="Delete the selected files or folders" />
                         <TextBlock Grid.Column="9" Text="{Binding FileCountLabel}"
                                    FontSize="12" Foreground="{DynamicResource Text3}"
                                    VerticalAlignment="Center" Margin="8,0,10,0" />
@@ -245,6 +245,8 @@
                             <ListBox x:Name="FilesListBox"
                                      ItemsSource="{Binding Files}"
                                      SelectedItem="{Binding SelectedFile}"
+                                     SelectionMode="Multiple"
+                                     SelectionChanged="OnFilesSelectionChanged"
                                      DoubleTapped="OnFilesDoubleTapped"
                                      DragDrop.AllowDrop="True"
                                      DragDrop.DragOver="OnFilesDragOver"

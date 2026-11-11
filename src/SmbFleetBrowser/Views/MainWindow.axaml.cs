@@ -1,3 +1,4 @@
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Platform.Storage;
@@ -30,6 +31,7 @@ public partial class MainWindow : Window
         vm.RequestFileEditor += ShowFileEditorAsync;
         vm.RequestVncViewer += ShowVncViewerAsync;
         vm.RequestClearHostSelection += ClearHostSelection;
+        vm.RequestClearFileSelection += ClearFileListSelection;
         _ = vm.RefreshAllCommand.ExecuteAsync(null);
     }
 
@@ -51,6 +53,27 @@ public partial class MainWindow : Window
         if (HostsListBox.SelectedItems is not null)
         {
             HostsListBox.SelectedItems.Clear();
+        }
+    }
+
+    private void OnFilesSelectionChanged(object? sender, SelectionChangedEventArgs e)
+    {
+        if (DataContext is not MainViewModel vm || sender is not ListBox listBox)
+        {
+            return;
+        }
+
+        var selected = listBox.SelectedItems is null
+            ? []
+            : listBox.SelectedItems.OfType<SmbFileItemViewModel>().ToList();
+        vm.SyncFileSelection(selected);
+    }
+
+    private void ClearFileListSelection()
+    {
+        if (FilesListBox.SelectedItems is not null)
+        {
+            FilesListBox.SelectedItems.Clear();
         }
     }
 
@@ -188,7 +211,13 @@ public partial class MainWindow : Window
 
     private void OnFilesDoubleTapped(object? sender, TappedEventArgs e)
     {
-        if (DataContext is not MainViewModel vm || vm.SelectedFile is not { } entry)
+        if (DataContext is not MainViewModel vm)
+        {
+            return;
+        }
+
+        var entry = FindFileItem(e.Source) ?? vm.SelectedFile;
+        if (entry is null)
         {
             return;
         }
@@ -197,6 +226,22 @@ public partial class MainWindow : Window
         _ = entry.IsDirectory
             ? vm.OpenFileEntryCommand.ExecuteAsync(entry)
             : vm.EditEntryCommand.ExecuteAsync(entry);
+    }
+
+    private static SmbFileItemViewModel? FindFileItem(object? source)
+    {
+        var current = source as StyledElement;
+        while (current is not null)
+        {
+            if (current is ListBoxItem { DataContext: SmbFileItemViewModel file })
+            {
+                return file;
+            }
+
+            current = current.Parent;
+        }
+
+        return null;
     }
 
     private async Task<bool> ShowFileEditorAsync(FileEditorViewModel editor)
