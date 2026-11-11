@@ -114,6 +114,113 @@ public class DeleteEntryViewModelTests : IDisposable
     }
 
     [Fact]
+    public async Task Delete_multiple_files_uses_one_confirmation()
+    {
+        var vm = CreateViewModel();
+        string? confirmedTitle = null;
+        string? confirmedMessage = null;
+        vm.RequestConfirm += (title, message) =>
+        {
+            confirmedTitle = title;
+            confirmedMessage = message;
+            return Task.FromResult(true);
+        };
+
+        vm.SyncFileSelection(
+        [
+            new SmbFileItemViewModel { Name = "a.txt", FullPath = @"\\10.0.0.1\Share\a.txt", IsDirectory = false },
+            new SmbFileItemViewModel { Name = "b.txt", FullPath = @"\\10.0.0.1\Share\b.txt", IsDirectory = false }
+        ]);
+
+        await vm.DeleteSelectedEntryCommand.ExecuteAsync(null);
+
+        Assert.Equal("Delete 2 items?", confirmedTitle);
+        Assert.Contains("a.txt", confirmedMessage);
+        Assert.Contains("b.txt", confirmedMessage);
+        Assert.Equal(2, _smb.DeletedEntries.Count);
+        Assert.Equal("Deleted 2 items.", vm.StatusMessage);
+    }
+
+    [Fact]
+    public async Task Delete_multiple_is_cancelled_for_every_item()
+    {
+        var vm = CreateViewModel();
+        vm.RequestConfirm += (_, _) => Task.FromResult(false);
+        vm.SyncFileSelection(
+        [
+            new SmbFileItemViewModel { Name = "a.txt", FullPath = @"\\10.0.0.1\Share\a.txt", IsDirectory = false },
+            new SmbFileItemViewModel { Name = "b.txt", FullPath = @"\\10.0.0.1\Share\b.txt", IsDirectory = false }
+        ]);
+
+        await vm.DeleteSelectedEntryCommand.ExecuteAsync(null);
+
+        Assert.Empty(_smb.DeletedEntries);
+        Assert.Equal("Delete cancelled.", vm.StatusMessage);
+    }
+
+    [Fact]
+    public async Task Edit_is_refused_when_several_files_are_selected()
+    {
+        var vm = CreateViewModel();
+        vm.SyncFileSelection(
+        [
+            new SmbFileItemViewModel { Name = "a.txt", FullPath = @"\\10.0.0.1\Share\a.txt", IsDirectory = false },
+            new SmbFileItemViewModel { Name = "b.txt", FullPath = @"\\10.0.0.1\Share\b.txt", IsDirectory = false }
+        ]);
+
+        await vm.EditSelectedEntryCommand.ExecuteAsync(null);
+
+        Assert.Equal("Select a single file to edit.", vm.StatusMessage);
+    }
+
+    [Fact]
+    public async Task Download_copies_every_selected_file_into_one_folder()
+    {
+        var vm = CreateViewModel();
+        var destination = Path.Combine(Path.GetTempPath(), "smbfleet-dl-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(destination);
+        try
+        {
+            typeof(MainViewModel).GetField("_connectedHost", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!
+                .SetValue(vm, new HostRecord
+                {
+                    Id = 1,
+                    IpAddress = "10.0.0.1",
+                    Username = "u",
+                    Password = "p",
+                    SharePath = "Share"
+                });
+            typeof(MainViewModel).GetField("_currentDirectoryUnc", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!
+                .SetValue(vm, @"\\10.0.0.1\Share");
+            vm.GetType().GetMethod("RaiseBrowseState", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!
+                .Invoke(vm, null);
+
+            vm.RequestDownloadFolder += () => Task.FromResult<string?>(destination);
+            vm.SyncFileSelection(
+            [
+                new SmbFileItemViewModel { Name = "a.txt", FullPath = @"\\10.0.0.1\Share\a.txt", IsDirectory = false },
+                new SmbFileItemViewModel { Name = "notes", FullPath = @"\\10.0.0.1\Share\notes", IsDirectory = true }
+            ]);
+
+            Assert.True(vm.CanDownload);
+            await vm.DownloadSelectedEntryCommand.ExecuteAsync(null);
+
+            Assert.Equal(2, _smb.Downloads.Count);
+            Assert.Contains("Downloaded 2 item(s).", vm.StatusMessage);
+        }
+        finally
+        {
+            try
+            {
+                Directory.Delete(destination, recursive: true);
+            }
+            catch (IOException)
+            {
+            }
+        }
+    }
+
+    [Fact]
     public async Task Delete_without_selection_reports_a_status_message()
     {
         var vm = CreateViewModel();
@@ -127,12 +234,17 @@ public class DeleteEntryViewModelTests : IDisposable
     {
         public List<SmbFileEntry> Children { get; } = [];
         public int ListCalls { get; private set; }
-        public (SmbFileEntry Entry, bool Recursive)? Deleted { get; private set; }
+        public List<(SmbFileEntry Entry, bool Recursive)> DeletedEntries { get; } = [];
+        public (SmbFileEntry Entry, bool Recursive)? Deleted => DeletedEntries.Count == 0 ? null : DeletedEntries[^1];
+        public List<string> Downloads { get; } = [];
 
         public bool IsConnected => true;
         public string? ConnectedUncRoot => @"\\10.0.0.1\Share";
+        public string? ConnectedServerUnc => @"\\10.0.0.1";
 
         public Task ConnectAsync(HostRecord host, CancellationToken cancellationToken = default) => Task.CompletedTask;
+
+        public Task ConnectShareAsync(string shareName, CancellationToken cancellationToken = default) => Task.CompletedTask;
 
         public Task DisconnectAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
 
@@ -148,9 +260,21 @@ public class DeleteEntryViewModelTests : IDisposable
         public Task UploadDirectoryAsync(string localDirectoryPath, string destinationDirectoryUnc, bool overwrite = false, CancellationToken cancellationToken = default) =>
             Task.CompletedTask;
 
+        public Task DownloadFileAsync(string remoteFileUnc, string localDestinationDirectory, bool overwrite = false, CancellationToken cancellationToken = default)
+        {
+            Downloads.Add(remoteFileUnc);
+            return Task.CompletedTask;
+        }
+
+        public Task DownloadDirectoryAsync(string remoteDirectoryUnc, string localDestinationDirectory, bool overwrite = false, CancellationToken cancellationToken = default)
+        {
+            Downloads.Add(remoteDirectoryUnc);
+            return Task.CompletedTask;
+        }
+
         public Task DeleteEntryAsync(SmbFileEntry entry, bool recursive = false, CancellationToken cancellationToken = default)
         {
-            Deleted = (entry, recursive);
+            DeletedEntries.Add((entry, recursive));
             return Task.CompletedTask;
         }
 

@@ -14,6 +14,8 @@ public partial class MainViewModel : ViewModelBase
     private readonly ISmbConnectionService _smb;
     private HostRecord? _connectedHost;
     private string? _currentDirectoryUnc;
+    private string? _configuredShareRoot;
+    private string? _pendingNavigationUnc;
     private CancellationTokenSource? _busyCts;
 
     [ObservableProperty]
@@ -41,6 +43,7 @@ public partial class MainViewModel : ViewModelBase
     private HostListItemViewModel? _selectedHost;
 
     private IReadOnlyList<HostListItemViewModel> _selectedHosts = [];
+    private IReadOnlyList<SmbFileItemViewModel> _selectedFiles = [];
 
     [ObservableProperty]
     private SmbFileItemViewModel? _selectedFile;
@@ -49,7 +52,7 @@ public partial class MainViewModel : ViewModelBase
     private string _statusMessage = "Select a host to connect.";
 
     [ObservableProperty]
-    private string _breadcrumb = string.Empty;
+    private string _addressBar = string.Empty;
 
     [ObservableProperty]
     private bool _isBusy;
@@ -59,16 +62,31 @@ public partial class MainViewModel : ViewModelBase
     public int ConnectedCount => Hosts.Count(h => h.Reachability == HostReachability.Connected);
     public bool HasNoHosts => Hosts.Count == 0;
     public bool IsEmpty => Files.Count == 0;
-    public string FileCountLabel => Files.Count == 0 ? "No entries" : $"{Files.Count} entries";
+    public string FileCountLabel
+    {
+        get
+        {
+            var entries = Files.Count == 0 ? "No entries" : $"{Files.Count} entries";
+            var selected = ResolveSelectedFiles().Count;
+            return selected > 1 ? $"{selected} selected · {entries}" : entries;
+        }
+    }
+
+    public bool IsConnectedToHost => _connectedHost is not null && _smb.IsConnected;
+    public bool IsShareListView => _currentDirectoryUnc is not null && UncPathBuilder.IsServerUnc(_currentDirectoryUnc);
+    public bool CanTransferFiles => IsConnectedToHost && _currentDirectoryUnc is not null && !IsShareListView;
+    public bool CanDownload => CanTransferFiles && ResolveSelectedFiles().Any(entry => !entry.IsShare);
 
     public event Func<HostEditorViewModel, Task<bool>>? RequestHostEditor;
     public event Func<Task<string?>>? RequestCsvFile;
     public event Func<Task<IReadOnlyList<string>?>>? RequestUploadFiles;
     public event Func<Task<string?>>? RequestUploadFolder;
+    public event Func<Task<string?>>? RequestDownloadFolder;
     public event Func<string, string, Task<bool>>? RequestConfirm;
     public event Func<FileEditorViewModel, Task<bool>>? RequestFileEditor;
     public event Func<HostRecord, Task>? RequestVncViewer;
     public event Action? RequestClearHostSelection;
+    public event Action? RequestClearFileSelection;
 
     partial void OnSelectedHostChanged(HostListItemViewModel? value)
     {
@@ -78,10 +96,26 @@ public partial class MainViewModel : ViewModelBase
         }
     }
 
+    partial void OnSelectedFileChanged(SmbFileItemViewModel? value)
+    {
+        OnPropertyChanged(nameof(CanDownload));
+        OnPropertyChanged(nameof(FileCountLabel));
+        DownloadSelectedEntryCommand.NotifyCanExecuteChanged();
+    }
+
     /// <summary>Called from the fleet <see cref="Avalonia.Controls.ListBox"/> when the multi-selection changes.</summary>
     public void SyncHostSelection(IReadOnlyList<HostListItemViewModel> selected)
     {
         _selectedHosts = selected;
+    }
+
+    /// <summary>Called from the file <see cref="Avalonia.Controls.ListBox"/> when the multi-selection changes.</summary>
+    public void SyncFileSelection(IReadOnlyList<SmbFileItemViewModel> selected)
+    {
+        _selectedFiles = selected;
+        OnPropertyChanged(nameof(CanDownload));
+        OnPropertyChanged(nameof(FileCountLabel));
+        DownloadSelectedEntryCommand.NotifyCanExecuteChanged();
     }
 
     [RelayCommand]
@@ -149,8 +183,10 @@ public partial class MainViewModel : ViewModelBase
                 await _smb.DisconnectAsync(ct);
                 _connectedHost = null;
                 _currentDirectoryUnc = null;
+                _configuredShareRoot = null;
                 Files.Clear();
-                Breadcrumb = string.Empty;
+                ClearFileSelection();
+                AddressBar = string.Empty;
                 ResetHostConnectionStates();
                 StatusMessage = "Disconnected.";
             });
@@ -338,29 +374,42 @@ public partial class MainViewModel : ViewModelBase
     [RelayCommand]
     private async Task OpenSelectedEntryAsync()
     {
-        if (SelectedFile is null || !SelectedFile.IsDirectory)
+        if (SelectedFile is not { IsDirectory: true })
         {
             return;
         }
 
-        _currentDirectoryUnc = SelectedFile.FullPath;
-        await ReloadDirectoryAsync();
+        await OpenDirectoryEntryAsync(SelectedFile);
     }
 
     [RelayCommand]
     private async Task NavigateUpAsync()
     {
-        if (_connectedHost is null || _currentDirectoryUnc is null || _smb.ConnectedUncRoot is null)
+        if (_connectedHost is null || _currentDirectoryUnc is null)
         {
             return;
         }
 
-        if (string.Equals(_currentDirectoryUnc.TrimEnd('\\'), _smb.ConnectedUncRoot.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase))
+        if (UncPathBuilder.IsShareRootUnc(_currentDirectoryUnc))
+        {
+            var atConfiguredRoot = _configuredShareRoot is not null
+                                   && UncPathBuilder.PathsEqual(_currentDirectoryUnc, _configuredShareRoot);
+
+            if (!atConfiguredRoot)
+            {
+                _currentDirectoryUnc = UncPathBuilder.BuildServerUnc(_connectedHost.IpAddress);
+                await ReloadDirectoryAsync();
+            }
+
+            return;
+        }
+
+        if (UncPathBuilder.IsServerUnc(_currentDirectoryUnc))
         {
             return;
         }
 
-        var parent = Directory.GetParent(_currentDirectoryUnc)?.FullName;
+        var parent = UncPathBuilder.GetParentUnc(_currentDirectoryUnc);
         if (string.IsNullOrEmpty(parent))
         {
             return;
@@ -371,24 +420,208 @@ public partial class MainViewModel : ViewModelBase
     }
 
     [RelayCommand]
+    private async Task NavigateAddressBarAsync()
+    {
+        var input = AddressBar.Trim();
+        if (string.IsNullOrEmpty(input))
+        {
+            StatusMessage = "Enter a UNC path.";
+            return;
+        }
+
+        if (!UncPathBuilder.TryParseUnc(input, out _))
+        {
+            StatusMessage = "Enter a valid UNC path (for example \\\\192.168.1.10\\Share\\Folder).";
+            return;
+        }
+
+        if (_connectedHost is not null
+            && UncPathBuilder.TryParseUnc(input, out var parsed)
+            && string.Equals(parsed.Server, _connectedHost.IpAddress, StringComparison.OrdinalIgnoreCase))
+        {
+            await NavigateToUncAsync(input);
+            return;
+        }
+
+        var fleetHost = Hosts.FirstOrDefault(h =>
+            UncPathBuilder.TryParseUnc(input, out var p)
+            && string.Equals(p.Server, h.IpAddress, StringComparison.OrdinalIgnoreCase));
+
+        if (fleetHost is null)
+        {
+            StatusMessage = "That server is not in the fleet. Add the host first — credentials are not invented.";
+            return;
+        }
+
+        _pendingNavigationUnc = UncPathBuilder.NormalizeUnc(input);
+        SelectedHost = fleetHost;
+    }
+
+    [RelayCommand]
     private async Task OpenFileEntryAsync(SmbFileItemViewModel? entry)
     {
-        if (entry is null || !entry.IsDirectory)
+        if (entry is not { IsDirectory: true })
         {
             return;
         }
 
         SelectedFile = entry;
-        _currentDirectoryUnc = entry.FullPath;
-        await ReloadDirectoryAsync();
+        await OpenDirectoryEntryAsync(entry);
+    }
+
+    [RelayCommand(CanExecute = nameof(CanDownload))]
+    private async Task DownloadSelectedEntryAsync()
+    {
+        var targets = ResolveSelectedFiles().Where(entry => !entry.IsShare).ToList();
+        if (targets.Count == 0)
+        {
+            StatusMessage = "Select a file or folder to download.";
+            return;
+        }
+
+        if (RequestDownloadFolder is null)
+        {
+            StatusMessage = "Folder picker is not available.";
+            return;
+        }
+
+        var destinationRoot = await RequestDownloadFolder();
+        if (string.IsNullOrWhiteSpace(destinationRoot))
+        {
+            return;
+        }
+
+        var planned = new List<SmbFileItemViewModel>();
+        var skipped = 0;
+        foreach (var entry in targets)
+        {
+            var localTarget = entry.IsDirectory
+                ? UncPathBuilder.CombineDownloadDirectory(destinationRoot, entry.FullPath)
+                : UncPathBuilder.CombineDownloadFile(destinationRoot, entry.FullPath);
+
+            if (File.Exists(localTarget) || Directory.Exists(localTarget))
+            {
+                var replace = RequestConfirm is not null
+                              && await RequestConfirm(
+                                  entry.IsDirectory ? "Folder already exists?" : "Replace existing file?",
+                                  entry.IsDirectory
+                                      ? $"\"{entry.Name}\" already exists in the destination. Merge the download into it? Files with the same name will be replaced."
+                                      : $"\"{entry.Name}\" already exists in the destination. Replace it?");
+
+                if (!replace)
+                {
+                    if (targets.Count == 1)
+                    {
+                        StatusMessage = "Download cancelled.";
+                        return;
+                    }
+
+                    skipped++;
+                    continue;
+                }
+            }
+
+            planned.Add(entry);
+        }
+
+        var downloaded = 0;
+        var failures = new List<string>();
+        try
+        {
+            await RunBusyAsync(async ct =>
+            {
+                foreach (var entry in planned)
+                {
+                    try
+                    {
+                        if (entry.IsDirectory)
+                        {
+                            await _smb.DownloadDirectoryAsync(entry.FullPath, destinationRoot, overwrite: true, ct);
+                        }
+                        else
+                        {
+                            await _smb.DownloadFileAsync(entry.FullPath, destinationRoot, overwrite: true, ct);
+                        }
+
+                        downloaded++;
+                    }
+                    catch (Exception ex)
+                    {
+                        failures.Add($"{entry.Name}: {ex.Message}");
+                    }
+                }
+            });
+        }
+        catch (Exception ex)
+        {
+            StatusMessage = $"Download failed: {ex.Message}";
+            return;
+        }
+
+        if (targets.Count == 1 && downloaded == 1 && failures.Count == 0)
+        {
+            var entry = targets[0];
+            StatusMessage = entry.IsDirectory
+                ? $"Downloaded folder \"{entry.Name}\"."
+                : $"Downloaded \"{entry.Name}\".";
+            return;
+        }
+
+        if (targets.Count == 1 && failures.Count > 0)
+        {
+            StatusMessage = $"Download failed: {failures[0]}";
+            return;
+        }
+
+        StatusMessage = BuildTransferSummary("downloaded", downloaded, skipped, failures);
+    }
+
+    [RelayCommand]
+    private Task OpenInExplorerAsync()
+    {
+        if (_currentDirectoryUnc is null)
+        {
+            StatusMessage = "Connect to a host before opening Explorer.";
+            return Task.CompletedTask;
+        }
+
+        if (!OperatingSystem.IsWindows())
+        {
+            StatusMessage = "Opening in Explorer is only supported on Windows.";
+            return Task.CompletedTask;
+        }
+
+        ExplorerLauncher.OpenUnc(_currentDirectoryUnc, out var error);
+        StatusMessage = error ?? $"Opened {_currentDirectoryUnc} in Explorer.";
+        return Task.CompletedTask;
+    }
+
+    public async Task UploadDroppedPathsAsync(IReadOnlyList<string> paths)
+    {
+        if (!CanTransferFiles || paths.Count == 0)
+        {
+            return;
+        }
+
+        var summary = BuildDropUploadSummary(paths);
+        if (RequestConfirm is not null
+            && !await RequestConfirm("Upload items?", $"Upload to {_currentDirectoryUnc}:\n{summary}"))
+        {
+            StatusMessage = "Upload cancelled.";
+            return;
+        }
+
+        await UploadPathsCoreAsync(paths);
     }
 
     [RelayCommand]
     private async Task UploadFilesAsync()
     {
-        if (_currentDirectoryUnc is null)
+        if (!CanTransferFiles)
         {
-            StatusMessage = "Connect to a host before uploading.";
+            StatusMessage = IsShareListView
+                ? "Open a share folder before uploading."
+                : "Connect to a host before uploading.";
             return;
         }
 
@@ -404,64 +637,17 @@ public partial class MainViewModel : ViewModelBase
             return;
         }
 
-        var folder = _currentDirectoryUnc;
-        var uploaded = 0;
-        var skipped = 0;
-        var failures = new List<string>();
-
-        try
-        {
-            await RunBusyAsync(async ct =>
-            {
-                foreach (var path in paths)
-                {
-                    try
-                    {
-                        var destination = UncPathBuilder.CombineFile(folder, path);
-                        if (await _smb.ExistsAsync(destination, ct))
-                        {
-                            var replace = RequestConfirm is not null
-                                          && await RequestConfirm(
-                                              "Replace existing file?",
-                                              $"\"{Path.GetFileName(path)}\" already exists in this folder. Replace it?");
-
-                            if (!replace)
-                            {
-                                skipped++;
-                                continue;
-                            }
-                        }
-
-                        await _smb.UploadFileAsync(path, folder, overwrite: true, ct);
-                        uploaded++;
-                    }
-                    catch (Exception ex)
-                    {
-                        failures.Add($"{Path.GetFileName(path)}: {ex.Message}");
-                    }
-                }
-            });
-        }
-        catch (Exception ex)
-        {
-            StatusMessage = $"Upload failed: {ex.Message}";
-            return;
-        }
-
-        if (uploaded > 0)
-        {
-            await ReloadDirectoryAsync();
-        }
-
-        StatusMessage = BuildUploadSummary(uploaded, skipped, failures);
+        await UploadPathsCoreAsync(paths);
     }
 
     [RelayCommand]
     private async Task UploadFolderAsync()
     {
-        if (_currentDirectoryUnc is null)
+        if (!CanTransferFiles)
         {
-            StatusMessage = "Connect to a host before uploading.";
+            StatusMessage = IsShareListView
+                ? "Open a share folder before uploading."
+                : "Connect to a host before uploading.";
             return;
         }
 
@@ -477,7 +663,7 @@ public partial class MainViewModel : ViewModelBase
             return;
         }
 
-        var folder = _currentDirectoryUnc;
+        var folder = _currentDirectoryUnc!;
         var folderName = Path.GetFileName(path.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
         if (string.IsNullOrWhiteSpace(folderName))
         {
@@ -515,13 +701,27 @@ public partial class MainViewModel : ViewModelBase
     [RelayCommand]
     private async Task DeleteSelectedEntryAsync()
     {
-        var entry = SelectedFile;
-        if (entry is null)
+        var selected = ResolveSelectedFiles();
+        var targets = selected.Where(entry => !entry.IsShare).ToList();
+        if (targets.Count == 0)
         {
-            StatusMessage = "Select a file or folder to delete.";
+            StatusMessage = selected.Count > 0
+                ? "Disk shares cannot be deleted from the share list."
+                : "Select a file or folder to delete.";
             return;
         }
 
+        if (targets.Count == 1)
+        {
+            await DeleteSingleEntryAsync(targets[0]);
+            return;
+        }
+
+        await DeleteManyEntriesAsync(targets);
+    }
+
+    private async Task DeleteSingleEntryAsync(SmbFileItemViewModel entry)
+    {
         if (RequestConfirm is null)
         {
             StatusMessage = "Confirmation is not available.";
@@ -565,7 +765,7 @@ public partial class MainViewModel : ViewModelBase
         try
         {
             await RunBusyAsync(ct => _smb.DeleteEntryAsync(entry.ToEntry(), recursive, ct));
-            SelectedFile = null;
+            ClearFileSelection();
             await ReloadDirectoryAsync();
             StatusMessage = recursive
                 ? $"Deleted \"{entry.Name}\" and its contents."
@@ -577,8 +777,90 @@ public partial class MainViewModel : ViewModelBase
         }
     }
 
+    private async Task DeleteManyEntriesAsync(IReadOnlyList<SmbFileItemViewModel> targets)
+    {
+        if (RequestConfirm is null)
+        {
+            StatusMessage = "Confirmation is not available.";
+            return;
+        }
+
+        var plans = new List<(SmbFileItemViewModel Entry, bool Recursive)>();
+        try
+        {
+            foreach (var entry in targets)
+            {
+                var recursive = false;
+                if (entry.IsDirectory)
+                {
+                    var children = await _smb.ListDirectoryAsync(entry.FullPath);
+                    recursive = children.Count > 0;
+                }
+
+                plans.Add((entry, recursive));
+            }
+        }
+        catch (Exception ex)
+        {
+            StatusMessage = $"Could not inspect folder: {ex.Message}";
+            return;
+        }
+
+        var confirmed = await RequestConfirm(
+            $"Delete {targets.Count} items?",
+            BuildDeleteFilesConfirmMessage(targets));
+
+        if (!confirmed)
+        {
+            StatusMessage = "Delete cancelled.";
+            return;
+        }
+
+        var deleted = 0;
+        string? firstError = null;
+        try
+        {
+            await RunBusyAsync(async ct =>
+            {
+                foreach (var (entry, recursive) in plans)
+                {
+                    try
+                    {
+                        await _smb.DeleteEntryAsync(entry.ToEntry(), recursive, ct);
+                        deleted++;
+                    }
+                    catch (Exception ex)
+                    {
+                        firstError ??= $"{entry.Name}: {ex.Message}";
+                    }
+                }
+            });
+        }
+        catch (Exception ex)
+        {
+            StatusMessage = $"Delete failed: {ex.Message}";
+            return;
+        }
+
+        ClearFileSelection();
+        await ReloadDirectoryAsync();
+        StatusMessage = firstError is null
+            ? $"Deleted {deleted} items."
+            : $"Deleted {deleted} items. {firstError}";
+    }
+
     [RelayCommand]
-    private async Task EditSelectedEntryAsync() => await EditEntryAsync(SelectedFile);
+    private async Task EditSelectedEntryAsync()
+    {
+        var selected = ResolveSelectedFiles();
+        if (selected.Count > 1)
+        {
+            StatusMessage = "Select a single file to edit.";
+            return;
+        }
+
+        await EditEntryAsync(selected.Count == 1 ? selected[0] : null);
+    }
 
     /// <summary>Opens the in-app text editor for a file on the share (config file editing).</summary>
     [RelayCommand]
@@ -592,9 +874,11 @@ public partial class MainViewModel : ViewModelBase
             return;
         }
 
-        if (entry.IsDirectory)
+        if (entry.IsShare || entry.IsDirectory)
         {
-            StatusMessage = "Only files can be edited. Open the folder first.";
+            StatusMessage = entry.IsShare
+                ? "Select a file inside a share to edit."
+                : "Only files can be edited. Open the folder first.";
             return;
         }
 
@@ -673,6 +957,61 @@ public partial class MainViewModel : ViewModelBase
         }
     }
 
+    private IReadOnlyList<SmbFileItemViewModel> ResolveSelectedFiles()
+    {
+        if (_selectedFiles.Count > 0)
+        {
+            return _selectedFiles;
+        }
+
+        return SelectedFile is not null ? [SelectedFile] : [];
+    }
+
+    private void ClearFileSelection()
+    {
+        _selectedFiles = [];
+        SelectedFile = null;
+        RequestClearFileSelection?.Invoke();
+        OnPropertyChanged(nameof(FileCountLabel));
+        OnPropertyChanged(nameof(CanDownload));
+        DownloadSelectedEntryCommand.NotifyCanExecuteChanged();
+    }
+
+    private static string BuildDeleteFilesConfirmMessage(IReadOnlyList<SmbFileItemViewModel> files)
+    {
+        var names = files.Select(file => file.Name).ToList();
+        var listed = names.Count <= 5
+            ? string.Join(", ", names)
+            : string.Join(", ", names.Take(5)) + $", and {names.Count - 5} more";
+        var folderNote = files.Any(file => file.IsDirectory)
+            ? " Folders are deleted with everything inside them."
+            : string.Empty;
+        return $"{files.Count} items will be permanently deleted from this share ({listed}).{folderNote} This cannot be undone.";
+    }
+
+    private static string BuildTransferSummary(string verb, int completed, int skipped, IReadOnlyList<string> failures)
+    {
+        var parts = new List<string>();
+        if (completed > 0)
+        {
+            parts.Add($"{verb} {completed} item(s)");
+        }
+
+        if (skipped > 0)
+        {
+            parts.Add($"skipped {skipped}");
+        }
+
+        if (failures.Count > 0)
+        {
+            parts.Add($"{failures.Count} failed ({failures[0]})");
+        }
+
+        return parts.Count == 0
+            ? "Nothing transferred."
+            : char.ToUpperInvariant(parts[0][0]) + string.Join(" · ", parts).Substring(1) + ".";
+    }
+
     private static string BuildUploadSummary(int uploaded, int skipped, IReadOnlyList<string> failures)
     {
         var parts = new List<string>();
@@ -717,18 +1056,39 @@ public partial class MainViewModel : ViewModelBase
                 _connectedHost = record;
 
                 var (shareName, relative) = UncPathBuilder.ParseSharePath(record.SharePath);
-                var uncRoot = UncPathBuilder.BuildUncRoot(record.IpAddress, shareName);
-                _currentDirectoryUnc = UncPathBuilder.CombineUnc(uncRoot, relative);
+                _configuredShareRoot = string.IsNullOrEmpty(shareName)
+                    ? null
+                    : UncPathBuilder.BuildUncRoot(record.IpAddress, shareName);
 
                 hostItem.Reachability = HostReachability.Connected;
-                await ReloadDirectoryAsync(ct);
-                StatusMessage = $"Connected to {uncRoot}";
+
+                if (_pendingNavigationUnc is not null)
+                {
+                    var target = _pendingNavigationUnc;
+                    _pendingNavigationUnc = null;
+                    await NavigateToUncAsync(target, ct);
+                    StatusMessage = $"Connected and opened {AddressBar}";
+                }
+                else if (string.IsNullOrEmpty(shareName))
+                {
+                    _currentDirectoryUnc = UncPathBuilder.BuildServerUnc(record.IpAddress);
+                    await ReloadDirectoryAsync(ct);
+                    StatusMessage = $"Connected to {record.IpAddress}";
+                }
+                else
+                {
+                    var uncRoot = UncPathBuilder.BuildUncRoot(record.IpAddress, shareName);
+                    _currentDirectoryUnc = UncPathBuilder.CombineUnc(uncRoot, relative);
+                    await ReloadDirectoryAsync(ct);
+                    StatusMessage = $"Connected to {_currentDirectoryUnc}";
+                }
             });
         }
         catch (Exception ex)
         {
             Files.Clear();
-            Breadcrumb = string.Empty;
+            ClearFileSelection();
+            AddressBar = string.Empty;
             _connectedHost = null;
             _currentDirectoryUnc = null;
 
@@ -751,12 +1111,196 @@ public partial class MainViewModel : ViewModelBase
 
         var entries = await _smb.ListDirectoryAsync(_currentDirectoryUnc, cancellationToken);
         Files.Clear();
+        ClearFileSelection();
         foreach (var entry in entries)
         {
             Files.Add(SmbFileItemViewModel.FromEntry(entry));
         }
 
-        Breadcrumb = _currentDirectoryUnc;
+        AddressBar = _currentDirectoryUnc;
+        RaiseBrowseState();
+    }
+
+    private void RaiseBrowseState()
+    {
+        OnPropertyChanged(nameof(IsConnectedToHost));
+        OnPropertyChanged(nameof(IsShareListView));
+        OnPropertyChanged(nameof(CanTransferFiles));
+        OnPropertyChanged(nameof(CanDownload));
+        DownloadSelectedEntryCommand.NotifyCanExecuteChanged();
+    }
+
+    private async Task OpenDirectoryEntryAsync(SmbFileItemViewModel entry)
+    {
+        if (entry.IsShare)
+        {
+            if (!UncPathBuilder.TryParseUnc(entry.FullPath, out var parsed) || parsed.ShareName is null)
+            {
+                return;
+            }
+
+            try
+            {
+                await RunBusyAsync(ct => _smb.ConnectShareAsync(parsed.ShareName, ct));
+            }
+            catch (Exception ex)
+            {
+                StatusMessage = ex.Message;
+                return;
+            }
+        }
+
+        _currentDirectoryUnc = entry.FullPath;
+        await ReloadDirectoryAsync();
+    }
+
+    private async Task NavigateToUncAsync(string uncPath, CancellationToken cancellationToken = default)
+    {
+        if (_connectedHost is null)
+        {
+            StatusMessage = "Connect to a host first.";
+            return;
+        }
+
+        var normalized = UncPathBuilder.NormalizeUnc(uncPath);
+        if (!UncPathBuilder.TryParseUnc(normalized, out var parsed))
+        {
+            StatusMessage = "Invalid UNC path.";
+            return;
+        }
+
+        if (!string.Equals(parsed.Server, _connectedHost.IpAddress, StringComparison.OrdinalIgnoreCase))
+        {
+            StatusMessage = "That path belongs to a different server.";
+            return;
+        }
+
+        if (parsed.ShareName is null)
+        {
+            _currentDirectoryUnc = UncPathBuilder.BuildServerUnc(parsed.Server);
+            await ReloadDirectoryAsync(cancellationToken);
+            return;
+        }
+
+        try
+        {
+            await _smb.ConnectShareAsync(parsed.ShareName, cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            StatusMessage = ex.Message;
+            return;
+        }
+
+        var shareRoot = UncPathBuilder.BuildUncRoot(parsed.Server, parsed.ShareName);
+        _currentDirectoryUnc = UncPathBuilder.CombineUnc(shareRoot, parsed.RelativePath);
+        await ReloadDirectoryAsync(cancellationToken);
+    }
+
+    private async Task UploadPathsCoreAsync(IReadOnlyList<string> paths)
+    {
+        var folder = _currentDirectoryUnc!;
+        var uploaded = 0;
+        var skipped = 0;
+        var failures = new List<string>();
+
+        try
+        {
+            await RunBusyAsync(async ct =>
+            {
+                foreach (var path in paths)
+                {
+                    try
+                    {
+                        if (Directory.Exists(path))
+                        {
+                            var folderName = Path.GetFileName(path.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
+                            if (string.IsNullOrWhiteSpace(folderName))
+                            {
+                                failures.Add($"{path}: could not determine folder name.");
+                                continue;
+                            }
+
+                            var destination = UncPathBuilder.CombineUnc(folder, folderName);
+                            if (await _smb.ExistsAsync(destination, ct))
+                            {
+                                var merge = RequestConfirm is not null
+                                            && await RequestConfirm(
+                                                "Folder already exists?",
+                                                $"\"{folderName}\" already exists in this folder. Merge the upload into it? Files with the same name will be replaced.");
+
+                                if (!merge)
+                                {
+                                    skipped++;
+                                    continue;
+                                }
+                            }
+
+                            await _smb.UploadDirectoryAsync(path, folder, overwrite: true, ct);
+                            uploaded++;
+                            continue;
+                        }
+
+                        if (!File.Exists(path))
+                        {
+                            failures.Add($"{path}: not found.");
+                            continue;
+                        }
+
+                        var fileDestination = UncPathBuilder.CombineFile(folder, path);
+                        if (await _smb.ExistsAsync(fileDestination, ct))
+                        {
+                            var replace = RequestConfirm is not null
+                                          && await RequestConfirm(
+                                              "Replace existing file?",
+                                              $"\"{Path.GetFileName(path)}\" already exists in this folder. Replace it?");
+
+                            if (!replace)
+                            {
+                                skipped++;
+                                continue;
+                            }
+                        }
+
+                        await _smb.UploadFileAsync(path, folder, overwrite: true, ct);
+                        uploaded++;
+                    }
+                    catch (Exception ex)
+                    {
+                        failures.Add($"{Path.GetFileName(path)}: {ex.Message}");
+                    }
+                }
+            });
+        }
+        catch (Exception ex)
+        {
+            StatusMessage = $"Upload failed: {ex.Message}";
+            return;
+        }
+
+        if (uploaded > 0)
+        {
+            await ReloadDirectoryAsync();
+        }
+
+        StatusMessage = BuildUploadSummary(uploaded, skipped, failures);
+    }
+
+    private static string BuildDropUploadSummary(IReadOnlyList<string> paths)
+    {
+        var lines = paths.Take(12).Select(p =>
+        {
+            var name = Path.GetFileName(p.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
+            var kind = Directory.Exists(p) ? "folder" : "file";
+            return $"• {name} ({kind})";
+        }).ToList();
+
+        if (paths.Count > 12)
+        {
+            lines.Add($"• … and {paths.Count - 12} more");
+        }
+
+        return string.Join('\n', lines);
     }
 
     private async Task ProbeAllHostsAsync()

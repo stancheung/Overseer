@@ -172,27 +172,43 @@
                         BorderThickness="1" CornerRadius="8"
                         BoxShadow="0 1 2 0 #0D000000"
                         Padding="4">
-                    <Grid ColumnDefinitions="Auto,*,Auto,Auto,Auto,Auto,Auto">
+                    <Grid ColumnDefinitions="Auto,*,Auto,Auto">
                         <Button Classes="icon" Content="&#xE74A;" Command="{Binding NavigateUpCommand}"
                                 ToolTip.Tip="Up one folder" />
-                        <TextBlock Grid.Column="1" Text="{Binding Breadcrumb}"
-                                   FontFamily="Cascadia Mono, Consolas, monospace"
-                                   FontSize="12" Foreground="{DynamicResource Text2}"
-                                   VerticalAlignment="Center" Margin="8,0"
-                                   TextTrimming="CharacterEllipsis" />
-                        <Button Grid.Column="2" Classes="icon" Content="&#xE70F;"
-                                Command="{Binding EditSelectedEntryCommand}"
-                                ToolTip.Tip="Edit the selected text file on the share" />
-                        <Button Grid.Column="3" Classes="icon" Content="&#xE898;"
-                                Command="{Binding UploadFilesCommand}"
-                                ToolTip.Tip="Upload files to this folder" />
-                        <Button Grid.Column="4" Classes="icon" Content="&#xE8F4;"
-                                Command="{Binding UploadFolderCommand}"
-                                ToolTip.Tip="Upload a folder and its contents" />
-                        <Button Grid.Column="5" Classes="icon" Content="&#xE74D;"
-                                Command="{Binding DeleteSelectedEntryCommand}"
-                                ToolTip.Tip="Delete selected item" />
-                        <TextBlock Grid.Column="6" Text="{Binding FileCountLabel}"
+                        <TextBox Grid.Column="1" Text="{Binding AddressBar}"
+                                 FontFamily="Cascadia Mono, Consolas, monospace"
+                                 FontSize="12" Foreground="{DynamicResource Text2}"
+                                 VerticalAlignment="Center" Margin="8,0"
+                                 PlaceholderText="\\server\share\folder"
+                                 KeyDown="OnAddressBarKeyDown" />
+                        <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="4"
+                                    VerticalAlignment="Center">
+                            <Button Classes="icon" Content="&#xE72A;"
+                                    Command="{Binding NavigateAddressBarCommand}"
+                                    ToolTip.Tip="Go to address" />
+                            <Button Classes="icon" Content="&#xE838;"
+                                    Command="{Binding OpenInExplorerCommand}"
+                                    ToolTip.Tip="Open the current path in Windows Explorer" />
+                            <Button Classes="icon" Content="&#xE70F;"
+                                    Command="{Binding EditSelectedEntryCommand}"
+                                    ToolTip.Tip="Edit the selected text file on the share" />
+                            <Button Classes="icon" Content="&#xE896;"
+                                    Command="{Binding DownloadSelectedEntryCommand}"
+                                    IsEnabled="{Binding CanDownload}"
+                                    ToolTip.Tip="Download the selected files or folders" />
+                            <Button Classes="icon" Content="&#xE898;"
+                                    Command="{Binding UploadFilesCommand}"
+                                    IsEnabled="{Binding CanTransferFiles}"
+                                    ToolTip.Tip="Upload files to this folder" />
+                            <Button Classes="icon" Content="&#xE8F4;"
+                                    Command="{Binding UploadFolderCommand}"
+                                    IsEnabled="{Binding CanTransferFiles}"
+                                    ToolTip.Tip="Upload a folder and its contents" />
+                            <Button Classes="icon" Content="&#xE74D;"
+                                    Command="{Binding DeleteSelectedEntryCommand}"
+                                    ToolTip.Tip="Delete the selected files or folders" />
+                        </StackPanel>
+                        <TextBlock Grid.Column="3" Text="{Binding FileCountLabel}"
                                    FontSize="12" Foreground="{DynamicResource Text3}"
                                    VerticalAlignment="Center" Margin="8,0,10,0" />
                     </Grid>
@@ -229,9 +245,15 @@
                         </Border>
 
                         <Grid Grid.Row="1">
-                            <ListBox ItemsSource="{Binding Files}"
+                            <ListBox x:Name="FilesListBox"
+                                     ItemsSource="{Binding Files}"
                                      SelectedItem="{Binding SelectedFile}"
+                                     SelectionMode="Multiple"
+                                     SelectionChanged="OnFilesSelectionChanged"
                                      DoubleTapped="OnFilesDoubleTapped"
+                                     DragDrop.AllowDrop="True"
+                                     DragDrop.DragOver="OnFilesDragOver"
+                                     DragDrop.Drop="OnFilesDrop"
                                      Padding="6,4"
                                      ScrollViewer.HorizontalScrollBarVisibility="Disabled">
                                 <ListBox.ItemTemplate>

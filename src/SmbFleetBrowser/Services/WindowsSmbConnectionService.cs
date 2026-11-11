@@ -12,37 +12,58 @@ namespace SmbFleetBrowser.Services;
 public sealed class WindowsSmbConnectionService : ISmbConnectionService
 {
     private const int ConnectTemporary = 0x00000004;
-    private string? _connectedUncRoot;
-    private string? _connectedResource;
+    private const uint StypeDiskTree = 0;
+    private const uint StypePrintQ = 1;
+    private const uint StypeDevice = 2;
+    private const uint StypeIpc = 3;
+    private const uint StypeSpecial = 0x80000000;
 
-    public bool IsConnected => _connectedUncRoot is not null;
-    public string? ConnectedUncRoot => _connectedUncRoot;
+    private HostRecord? _host;
+    private string? _connectedShareRoot;
+    private string? _connectedServerUnc;
+    private readonly HashSet<string> _connectedResources = new(StringComparer.OrdinalIgnoreCase);
+
+    public bool IsConnected => _host is not null;
+    public string? ConnectedUncRoot => _connectedShareRoot;
+    public string? ConnectedServerUnc => _connectedServerUnc;
 
     public Task ConnectAsync(HostRecord host, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
         DisconnectInternal();
 
+        _host = host;
+        _connectedServerUnc = UncPathBuilder.BuildServerUnc(host.IpAddress);
+
         var (shareName, _) = UncPathBuilder.ParseSharePath(host.SharePath);
-        var uncRoot = UncPathBuilder.BuildUncRoot(host.IpAddress, shareName);
-        var username = BuildUsername(host.Domain, host.Username);
-
-        var netResource = new NetResource
+        if (string.IsNullOrEmpty(shareName))
         {
-            Scope = ResourceScope.GlobalNetwork,
-            ResourceType = ResourceType.Disk,
-            DisplayType = ResourceDisplaytype.Share,
-            RemoteName = uncRoot
-        };
-
-        var result = WNetAddConnection2(ref netResource, host.Password, username, ConnectTemporary);
-        if (result != 0)
-        {
-            throw new Win32Exception(result, DescribeWNetError(result, uncRoot));
+            AddConnection(UncPathBuilder.BuildUncRoot(host.IpAddress, "IPC$"), host);
+            _connectedShareRoot = null;
+            return Task.CompletedTask;
         }
 
-        _connectedUncRoot = uncRoot;
-        _connectedResource = uncRoot;
+        var uncRoot = UncPathBuilder.BuildUncRoot(host.IpAddress, shareName);
+        AddConnection(uncRoot, host);
+        _connectedShareRoot = uncRoot;
+        return Task.CompletedTask;
+    }
+
+    public Task ConnectShareAsync(string shareName, CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        if (_host is null)
+        {
+            throw new InvalidOperationException("Connect to a host before opening a share.");
+        }
+
+        var uncRoot = UncPathBuilder.BuildUncRoot(_host.IpAddress, shareName);
+        if (!IsResourceConnected(uncRoot))
+        {
+            AddConnection(uncRoot, _host);
+        }
+
+        _connectedShareRoot = uncRoot;
         return Task.CompletedTask;
     }
 
@@ -56,6 +77,21 @@ public sealed class WindowsSmbConnectionService : ISmbConnectionService
     public Task<IReadOnlyList<SmbFileEntry>> ListDirectoryAsync(string directoryUncPath, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
+
+        if (UncPathBuilder.IsServerUnc(directoryUncPath))
+        {
+            if (_host is null)
+            {
+                throw new InvalidOperationException("Not connected.");
+            }
+
+            if (!UncPathBuilder.TryParseUnc(directoryUncPath, out var parsed))
+            {
+                throw new ArgumentException("Invalid UNC path.", nameof(directoryUncPath));
+            }
+
+            return Task.FromResult<IReadOnlyList<SmbFileEntry>>(EnumerateDiskShares(parsed.Server));
+        }
 
         if (!Directory.Exists(directoryUncPath))
         {
@@ -132,31 +168,61 @@ public sealed class WindowsSmbConnectionService : ISmbConnectionService
             throw new IOException($"Folder already exists: {target}");
         }
 
-        CopyDirectory(source.FullName, target, cancellationToken);
+        CopyDirectoryToRemote(source.FullName, target, cancellationToken);
         return Task.CompletedTask;
     }
 
-    private static void CopyDirectory(string sourceDir, string targetDir, CancellationToken cancellationToken)
+    public Task DownloadFileAsync(string remoteFileUnc, string localDestinationDirectory, bool overwrite = false, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        Directory.CreateDirectory(targetDir);
 
-        foreach (var file in Directory.EnumerateFiles(sourceDir))
+        if (!File.Exists(remoteFileUnc))
         {
-            cancellationToken.ThrowIfCancellationRequested();
-            File.Copy(file, Path.Combine(targetDir, Path.GetFileName(file)), overwrite: true);
+            throw new FileNotFoundException($"Remote file not found: {remoteFileUnc}", remoteFileUnc);
         }
 
-        foreach (var directory in Directory.EnumerateDirectories(sourceDir))
+        if (!Directory.Exists(localDestinationDirectory))
         {
-            cancellationToken.ThrowIfCancellationRequested();
-            CopyDirectory(directory, Path.Combine(targetDir, Path.GetFileName(directory)), cancellationToken);
+            throw new DirectoryNotFoundException($"Local folder not found: {localDestinationDirectory}");
         }
+
+        var destination = UncPathBuilder.CombineDownloadFile(localDestinationDirectory, remoteFileUnc);
+        File.Copy(remoteFileUnc, destination, overwrite);
+        return Task.CompletedTask;
+    }
+
+    public Task DownloadDirectoryAsync(string remoteDirectoryUnc, string localDestinationDirectory, bool overwrite = false, CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        if (!Directory.Exists(remoteDirectoryUnc))
+        {
+            throw new DirectoryNotFoundException($"Remote folder not found: {remoteDirectoryUnc}");
+        }
+
+        if (!Directory.Exists(localDestinationDirectory))
+        {
+            throw new DirectoryNotFoundException($"Local folder not found: {localDestinationDirectory}");
+        }
+
+        var target = UncPathBuilder.CombineDownloadDirectory(localDestinationDirectory, remoteDirectoryUnc);
+        if (Directory.Exists(target) && !overwrite)
+        {
+            throw new IOException($"Folder already exists: {target}");
+        }
+
+        CopyDirectoryToLocal(remoteDirectoryUnc, target, cancellationToken);
+        return Task.CompletedTask;
     }
 
     public Task DeleteEntryAsync(SmbFileEntry entry, bool recursive = false, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
+
+        if (entry.IsShare)
+        {
+            throw new InvalidOperationException("Shares cannot be deleted from the share list.");
+        }
 
         if (entry.IsDirectory)
         {
@@ -165,7 +231,6 @@ public sealed class WindowsSmbConnectionService : ISmbConnectionService
                 throw new DirectoryNotFoundException($"Folder not found: {entry.FullPath}");
             }
 
-            // Recursive only when the caller has explicitly confirmed deleting the contents.
             Directory.Delete(entry.FullPath, recursive: recursive);
         }
         else
@@ -216,16 +281,139 @@ public sealed class WindowsSmbConnectionService : ISmbConnectionService
         return Task.CompletedTask;
     }
 
-    private void DisconnectInternal()
+    private static void CopyDirectoryToRemote(string sourceDir, string targetDir, CancellationToken cancellationToken)
     {
-        if (_connectedResource is null)
+        cancellationToken.ThrowIfCancellationRequested();
+        Directory.CreateDirectory(targetDir);
+
+        foreach (var file in Directory.EnumerateFiles(sourceDir))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            File.Copy(file, Path.Combine(targetDir, Path.GetFileName(file)), overwrite: true);
+        }
+
+        foreach (var directory in Directory.EnumerateDirectories(sourceDir))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            CopyDirectoryToRemote(directory, Path.Combine(targetDir, Path.GetFileName(directory)), cancellationToken);
+        }
+    }
+
+    private static void CopyDirectoryToLocal(string sourceDir, string targetDir, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        Directory.CreateDirectory(targetDir);
+
+        foreach (var file in Directory.EnumerateFiles(sourceDir))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            File.Copy(file, Path.Combine(targetDir, Path.GetFileName(file)), overwrite: true);
+        }
+
+        foreach (var directory in Directory.EnumerateDirectories(sourceDir))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            CopyDirectoryToLocal(directory, Path.Combine(targetDir, Path.GetFileName(directory)), cancellationToken);
+        }
+    }
+
+    private IReadOnlyList<SmbFileEntry> EnumerateDiskShares(string server)
+    {
+        var serverUnc = UncPathBuilder.BuildServerUnc(server);
+        var entries = new List<SmbFileEntry>();
+
+        var resumeHandle = 0;
+        var result = NetShareEnum(serverUnc, 1, out var buffer, -1, out var entriesRead, out _, ref resumeHandle);
+        if (result is not 0 and not 234)
+        {
+            throw new Win32Exception(result, $"NetShareEnum failed for {serverUnc} (error {result}).");
+        }
+
+        try
+        {
+            var itemSize = Marshal.SizeOf<ShareInfo1>();
+            for (var i = 0; i < entriesRead; i++)
+            {
+                var ptr = IntPtr.Add(buffer, i * itemSize);
+                var info = Marshal.PtrToStructure<ShareInfo1>(ptr);
+                if (!IsBrowsableDiskShare(info.shi1_type, info.shi1_netname))
+                {
+                    continue;
+                }
+
+                entries.Add(new SmbFileEntry
+                {
+                    Name = info.shi1_netname,
+                    FullPath = UncPathBuilder.BuildUncRoot(server, info.shi1_netname),
+                    IsDirectory = true,
+                    IsShare = true,
+                    SizeBytes = null,
+                    ModifiedUtc = null
+                });
+            }
+        }
+        finally
+        {
+            NetApiBufferFree(buffer);
+        }
+
+        return entries.OrderBy(e => e.Name, StringComparer.OrdinalIgnoreCase).ToList();
+    }
+
+    private static bool IsBrowsableDiskShare(uint type, string name)
+    {
+        if (string.Equals(name, "IPC$", StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        var baseType = type & 0xFFFF;
+        if (baseType is StypePrintQ or StypeDevice or StypeIpc)
+        {
+            return false;
+        }
+
+        return baseType == StypeDiskTree || (type & StypeSpecial) != 0;
+    }
+
+    private void AddConnection(string uncRoot, HostRecord host)
+    {
+        if (IsResourceConnected(uncRoot))
         {
             return;
         }
 
-        _ = WNetCancelConnection2(_connectedResource, ConnectTemporary, true);
-        _connectedResource = null;
-        _connectedUncRoot = null;
+        var username = BuildUsername(host.Domain, host.Username);
+        var netResource = new NetResource
+        {
+            Scope = ResourceScope.GlobalNetwork,
+            ResourceType = ResourceType.Disk,
+            DisplayType = ResourceDisplaytype.Share,
+            RemoteName = uncRoot
+        };
+
+        var result = WNetAddConnection2(ref netResource, host.Password, username, ConnectTemporary);
+        if (result != 0)
+        {
+            throw new Win32Exception(result, DescribeWNetError(result, uncRoot));
+        }
+
+        _connectedResources.Add(uncRoot);
+    }
+
+    private bool IsResourceConnected(string uncRoot) => _connectedResources.Contains(uncRoot);
+
+    private void DisconnectInternal()
+    {
+        foreach (var resource in _connectedResources.ToList())
+        {
+            _ = WNetCancelConnection2(resource, ConnectTemporary, true);
+        }
+
+        _connectedResources.Clear();
+        _connectedShareRoot = null;
+        _connectedServerUnc = null;
+        _host = null;
     }
 
     private static string BuildUsername(string? domain, string username)
@@ -254,6 +442,31 @@ public sealed class WindowsSmbConnectionService : ISmbConnectionService
 
     [DllImport("mpr.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     private static extern int WNetCancelConnection2(string name, int flags, bool force);
+
+    [DllImport("netapi32.dll", CharSet = CharSet.Unicode)]
+    private static extern int NetShareEnum(
+        string serverName,
+        int level,
+        out IntPtr bufPtr,
+        int prefMaxLen,
+        out int entriesRead,
+        out int totalEntries,
+        ref int resumeHandle);
+
+    [DllImport("netapi32.dll")]
+    private static extern int NetApiBufferFree(IntPtr buffer);
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    private struct ShareInfo1
+    {
+        [MarshalAs(UnmanagedType.LPWStr)]
+        public string shi1_netname;
+
+        public uint shi1_type;
+
+        [MarshalAs(UnmanagedType.LPWStr)]
+        public string shi1_remark;
+    }
 
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
     private struct NetResource

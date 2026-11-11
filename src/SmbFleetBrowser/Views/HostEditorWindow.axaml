@@ -54,9 +54,9 @@
 
                 <StackPanel Spacing="6">
                     <TextBlock Text="Share path" FontSize="12" Foreground="{DynamicResource Text2}" />
-                    <TextBox Text="{Binding SharePath}" PlaceholderText="Data or Data\Reports" />
-                    <TextBlock Text="Resolves to \\&lt;ip&gt;\&lt;share&gt;" FontSize="11"
-                               Foreground="{DynamicResource Text3}" Margin="1,0,0,0" />
+                    <TextBox Text="{Binding SharePath}" PlaceholderText="Optional — leave empty to browse all shares" />
+                    <TextBlock Text="Empty opens \\&lt;ip&gt; (all disk shares). Data or Data\Reports opens that share." FontSize="11"
+                               Foreground="{DynamicResource Text3}" Margin="1,0,0,0" TextWrapping="Wrap" />
                 </StackPanel>
 
                 <Border Height="1" Background="{DynamicResource Line}" Margin="0,2" />

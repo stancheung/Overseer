@@ -119,6 +119,19 @@ public class CsvHostImporterTests
     }
 
     [Fact]
+    public void Parse_allows_empty_share_path()
+    {
+        const string csv =
+            """
+            ip,username,password,share_path
+            10.0.0.30,user1,pass1,
+            """;
+
+        var hosts = CsvHostImporter.Parse(csv);
+        Assert.Equal(string.Empty, hosts[0].SharePath);
+    }
+
+    [Fact]
     public void Parse_rejects_a_header_missing_required_columns()
     {
         const string csv =

@@ -14,14 +14,15 @@ public partial class SmbFileItemViewModel : ViewModelBase
     public required string Name { get; init; }
     public required string FullPath { get; init; }
     public bool IsDirectory { get; init; }
+    public bool IsShare { get; init; }
     public long? SizeBytes { get; init; }
     public DateTimeOffset? ModifiedUtc { get; init; }
 
-    public string Glyph => IsDirectory ? "▸" : "·";
+    public string Glyph => IsShare ? "⊞" : IsDirectory ? "▸" : "·";
     public IBrush GlyphBrush => IsDirectory ? GlyphFolderBrush : GlyphFileBrush;
     public IBrush NameBrush => IsDirectory ? FolderBrush : FileBrush;
 
-    public string TypeLabel => IsDirectory ? "DIR" : "FILE";
+    public string TypeLabel => IsShare ? "SHARE" : IsDirectory ? "DIR" : "FILE";
 
     public string SizeDisplay => IsDirectory || SizeBytes is null
         ? "—"
@@ -34,6 +35,7 @@ public partial class SmbFileItemViewModel : ViewModelBase
         Name = entry.Name,
         FullPath = entry.FullPath,
         IsDirectory = entry.IsDirectory,
+        IsShare = entry.IsShare,
         SizeBytes = entry.SizeBytes,
         ModifiedUtc = entry.ModifiedUtc
     };
@@ -43,6 +45,7 @@ public partial class SmbFileItemViewModel : ViewModelBase
         Name = Name,
         FullPath = FullPath,
         IsDirectory = IsDirectory,
+        IsShare = IsShare,
         SizeBytes = SizeBytes,
         ModifiedUtc = ModifiedUtc
     };

@@ -19,7 +19,7 @@ public static class CsvHostImporter
     private const string VncPort = "vnc_port";
     private const string VncPassword = "vnc_password";
 
-    private static readonly string[] RequiredFields = [Ip, Username, Password, SharePath];
+    private static readonly string[] RequiredFields = [Ip, Username, Password];
 
     private static readonly Dictionary<string, string> HeaderAliases = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -88,8 +88,8 @@ public static class CsvHostImporter
         {
             throw fields.Any(f => HeaderAliases.ContainsKey(NormalizeHeader(f)))
                 ? new FormatException(
-                    $"Line {lineNumber} looks like a CSV header rather than a host. A header needs the ip, username, password and share_path columns.")
-                : new FormatException($"Line {lineNumber}: expected at least 4 columns (ip, username, password, share_path).");
+                    $"Line {lineNumber} looks like a CSV header rather than a host. A header needs the ip, username, and password columns.")
+                : new FormatException($"Line {lineNumber}: expected at least 3 columns (ip, username, password).");
         }
 
         var ip = Read(fields, headerMap, Ip, 0)?.Trim();
@@ -104,17 +104,12 @@ public static class CsvHostImporter
         if (HeaderAliases.ContainsKey(NormalizeHeader(ip)))
         {
             throw new FormatException(
-                $"Line {lineNumber} looks like a CSV header rather than a host. A header needs the ip, username, password and share_path columns.");
+                $"Line {lineNumber} looks like a CSV header rather than a host. A header needs the ip, username, and password columns.");
         }
 
         if (string.IsNullOrWhiteSpace(username))
         {
             throw new FormatException($"Line {lineNumber}: the username column is empty.");
-        }
-
-        if (string.IsNullOrWhiteSpace(sharePath))
-        {
-            throw new FormatException($"Line {lineNumber}: the share path column is empty.");
         }
 
         return new HostUpsert
@@ -124,7 +119,7 @@ public static class CsvHostImporter
             // The SMB password keeps its exact value; only the VNC one is trimmed, because a stray
             // space silently changes the RFB key and the server then rejects the login.
             Password = Read(fields, headerMap, Password, 2) ?? string.Empty,
-            SharePath = sharePath,
+            SharePath = sharePath ?? string.Empty,
             DisplayName = NullIfEmpty(Read(fields, headerMap, DisplayName, 4)),
             Domain = NullIfEmpty(Read(fields, headerMap, Domain, 5)),
             VncPort = ParseVncPort(Read(fields, headerMap, VncPort, 6), lineNumber),
