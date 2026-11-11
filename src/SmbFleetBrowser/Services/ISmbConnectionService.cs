@@ -8,6 +8,10 @@ public interface ISmbConnectionService
     Task DisconnectAsync(CancellationToken cancellationToken = default);
     bool IsConnected { get; }
     string? ConnectedUncRoot { get; }
+    string? ConnectedServerUnc { get; }
+
+    Task ConnectShareAsync(string shareName, CancellationToken cancellationToken = default);
+
     Task<IReadOnlyList<SmbFileEntry>> ListDirectoryAsync(string directoryUncPath, CancellationToken cancellationToken = default);
 
     /// <summary>Copies a local file into a folder on the connected share.</summary>
@@ -15,6 +19,12 @@ public interface ISmbConnectionService
 
     /// <summary>Copies a local folder tree into a folder on the connected share, under the folder's own name.</summary>
     Task UploadDirectoryAsync(string localDirectoryPath, string destinationDirectoryUnc, bool overwrite = false, CancellationToken cancellationToken = default);
+
+    /// <summary>Copies a remote file into a local folder.</summary>
+    Task DownloadFileAsync(string remoteFileUnc, string localDestinationDirectory, bool overwrite = false, CancellationToken cancellationToken = default);
+
+    /// <summary>Copies a remote folder tree into a local folder, under the folder's own name.</summary>
+    Task DownloadDirectoryAsync(string remoteDirectoryUnc, string localDestinationDirectory, bool overwrite = false, CancellationToken cancellationToken = default);
 
     /// <summary>Deletes a file, or a folder. Folders require <paramref name="recursive"/> when not empty.</summary>
     Task DeleteEntryAsync(SmbFileEntry entry, bool recursive = false, CancellationToken cancellationToken = default);

@@ -9,9 +9,13 @@ public sealed class UnsupportedSmbConnectionService : ISmbConnectionService
 {
     public bool IsConnected => false;
     public string? ConnectedUncRoot => null;
+    public string? ConnectedServerUnc => null;
 
     public Task ConnectAsync(HostRecord host, CancellationToken cancellationToken = default) =>
         Task.FromException(new PlatformNotSupportedException("SMB browsing requires Windows (WNetAddConnection2 + UNC)."));
+
+    public Task ConnectShareAsync(string shareName, CancellationToken cancellationToken = default) =>
+        Task.FromException(new PlatformNotSupportedException("SMB browsing requires Windows."));
 
     public Task DisconnectAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
 
@@ -23,6 +27,12 @@ public sealed class UnsupportedSmbConnectionService : ISmbConnectionService
 
     public Task UploadDirectoryAsync(string localDirectoryPath, string destinationDirectoryUnc, bool overwrite = false, CancellationToken cancellationToken = default) =>
         Task.FromException(new PlatformNotSupportedException("SMB uploads require Windows."));
+
+    public Task DownloadFileAsync(string remoteFileUnc, string localDestinationDirectory, bool overwrite = false, CancellationToken cancellationToken = default) =>
+        Task.FromException(new PlatformNotSupportedException("SMB downloads require Windows."));
+
+    public Task DownloadDirectoryAsync(string remoteDirectoryUnc, string localDestinationDirectory, bool overwrite = false, CancellationToken cancellationToken = default) =>
+        Task.FromException(new PlatformNotSupportedException("SMB downloads require Windows."));
 
     public Task DeleteEntryAsync(SmbFileEntry entry, bool recursive = false, CancellationToken cancellationToken = default) =>
         Task.FromException(new PlatformNotSupportedException("SMB deletes require Windows."));

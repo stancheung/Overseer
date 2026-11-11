@@ -172,27 +172,40 @@
                         BorderThickness="1" CornerRadius="8"
                         BoxShadow="0 1 2 0 #0D000000"
                         Padding="4">
-                    <Grid ColumnDefinitions="Auto,*,Auto,Auto,Auto,Auto,Auto">
+                    <Grid ColumnDefinitions="Auto,*,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto">
                         <Button Classes="icon" Content="&#xE74A;" Command="{Binding NavigateUpCommand}"
                                 ToolTip.Tip="Up one folder" />
-                        <TextBlock Grid.Column="1" Text="{Binding Breadcrumb}"
-                                   FontFamily="Cascadia Mono, Consolas, monospace"
-                                   FontSize="12" Foreground="{DynamicResource Text2}"
-                                   VerticalAlignment="Center" Margin="8,0"
-                                   TextTrimming="CharacterEllipsis" />
-                        <Button Grid.Column="2" Classes="icon" Content="&#xE70F;"
+                        <TextBox Grid.Column="1" Text="{Binding AddressBar}"
+                                 FontFamily="Cascadia Mono, Consolas, monospace"
+                                 FontSize="12" Foreground="{DynamicResource Text2}"
+                                 VerticalAlignment="Center" Margin="8,0"
+                                 PlaceholderText="\\server\share\folder"
+                                 KeyDown="OnAddressBarKeyDown" />
+                        <Button Grid.Column="2" Classes="icon" Content="&#xE775;"
+                                Command="{Binding NavigateAddressBarCommand}"
+                                ToolTip.Tip="Go to address" />
+                        <Button Grid.Column="3" Classes="icon" Content="&#xE838;"
+                                Command="{Binding OpenInExplorerCommand}"
+                                ToolTip.Tip="Open the current path in Windows Explorer" />
+                        <Button Grid.Column="4" Classes="icon" Content="&#xE70F;"
                                 Command="{Binding EditSelectedEntryCommand}"
                                 ToolTip.Tip="Edit the selected text file on the share" />
-                        <Button Grid.Column="3" Classes="icon" Content="&#xE898;"
+                        <Button Grid.Column="5" Classes="icon" Content="&#xE896;"
+                                Command="{Binding DownloadSelectedEntryCommand}"
+                                IsEnabled="{Binding CanDownload}"
+                                ToolTip.Tip="Download the selected file or folder" />
+                        <Button Grid.Column="6" Classes="icon" Content="&#xE898;"
                                 Command="{Binding UploadFilesCommand}"
+                                IsEnabled="{Binding CanTransferFiles}"
                                 ToolTip.Tip="Upload files to this folder" />
-                        <Button Grid.Column="4" Classes="icon" Content="&#xE8F4;"
+                        <Button Grid.Column="7" Classes="icon" Content="&#xE8F4;"
                                 Command="{Binding UploadFolderCommand}"
+                                IsEnabled="{Binding CanTransferFiles}"
                                 ToolTip.Tip="Upload a folder and its contents" />
-                        <Button Grid.Column="5" Classes="icon" Content="&#xE74D;"
+                        <Button Grid.Column="8" Classes="icon" Content="&#xE74D;"
                                 Command="{Binding DeleteSelectedEntryCommand}"
                                 ToolTip.Tip="Delete selected item" />
-                        <TextBlock Grid.Column="6" Text="{Binding FileCountLabel}"
+                        <TextBlock Grid.Column="9" Text="{Binding FileCountLabel}"
                                    FontSize="12" Foreground="{DynamicResource Text3}"
                                    VerticalAlignment="Center" Margin="8,0,10,0" />
                     </Grid>
@@ -229,9 +242,13 @@
                         </Border>
 
                         <Grid Grid.Row="1">
-                            <ListBox ItemsSource="{Binding Files}"
+                            <ListBox x:Name="FilesListBox"
+                                     ItemsSource="{Binding Files}"
                                      SelectedItem="{Binding SelectedFile}"
                                      DoubleTapped="OnFilesDoubleTapped"
+                                     DragDrop.AllowDrop="True"
+                                     DragDrop.DragOver="OnFilesDragOver"
+                                     DragDrop.Drop="OnFilesDrop"
                                      Padding="6,4"
                                      ScrollViewer.HorizontalScrollBarVisibility="Disabled">
                                 <ListBox.ItemTemplate>

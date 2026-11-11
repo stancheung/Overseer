@@ -65,13 +65,6 @@ public partial class HostEditorViewModel : ViewModelBase
             return false;
         }
 
-        if (string.IsNullOrWhiteSpace(SharePath))
-        {
-            error = "Share path is required.";
-            ValidationMessage = error;
-            return false;
-        }
-
         if (!string.IsNullOrWhiteSpace(VncPort) && ParseVncPort() is null)
         {
             error = "VNC port must be a whole number between 1 and 65535 (leave it empty for 5900).";

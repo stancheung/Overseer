@@ -25,6 +25,7 @@ public partial class MainWindow : Window
         vm.RequestCsvFile += PickCsvFileAsync;
         vm.RequestUploadFiles += PickUploadFilesAsync;
         vm.RequestUploadFolder += PickUploadFolderAsync;
+        vm.RequestDownloadFolder += PickDownloadFolderAsync;
         vm.RequestConfirm += ConfirmAsync;
         vm.RequestFileEditor += ShowFileEditorAsync;
         vm.RequestVncViewer += ShowVncViewerAsync;
@@ -82,6 +83,71 @@ public partial class MainWindow : Window
         return folders.Count == 0 ? null : folders[0].TryGetLocalPath();
     }
 
+    private async Task<string?> PickDownloadFolderAsync()
+    {
+        var folders = await StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions
+        {
+            Title = "Download to this folder",
+            AllowMultiple = false
+        });
+
+        return folders.Count == 0 ? null : folders[0].TryGetLocalPath();
+    }
+
+    private void OnAddressBarKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Enter || DataContext is not MainViewModel vm)
+        {
+            return;
+        }
+
+        e.Handled = true;
+        _ = vm.NavigateAddressBarCommand.ExecuteAsync(null);
+    }
+
+    private void OnFilesDragOver(object? sender, DragEventArgs e)
+    {
+        if (DataContext is not MainViewModel vm || !vm.CanTransferFiles)
+        {
+            e.DragEffects = DragDropEffects.None;
+            return;
+        }
+
+        e.DragEffects = e.DataTransfer.Contains(DataFormat.File)
+            ? DragDropEffects.Copy
+            : DragDropEffects.None;
+    }
+
+    private async void OnFilesDrop(object? sender, DragEventArgs e)
+    {
+        if (DataContext is not MainViewModel vm || !vm.CanTransferFiles || !e.DataTransfer.Contains(DataFormat.File))
+        {
+            return;
+        }
+
+        var paths = new List<string>();
+        foreach (var item in e.DataTransfer.TryGetFiles() ?? [])
+        {
+            var path = item.TryGetLocalPath() ?? item.Path.LocalPath;
+            if (string.IsNullOrWhiteSpace(path))
+            {
+                continue;
+            }
+
+            if (File.Exists(path) || Directory.Exists(path))
+            {
+                paths.Add(path);
+            }
+        }
+
+        if (paths.Count == 0)
+        {
+            return;
+        }
+
+        await vm.UploadDroppedPathsAsync(paths);
+    }
+
     private async Task<bool> ConfirmAsync(string title, string message)
     {
         var dialog = new ConfirmWindow(title, message)
@@ -126,7 +192,7 @@ public partial class MainWindow : Window
             return;
         }
 
-        // Files open in the remote editor; folders navigate.
+        // Shares and folders navigate; files open in the remote editor.
         _ = entry.IsDirectory
             ? vm.OpenFileEntryCommand.ExecuteAsync(entry)
             : vm.EditEntryCommand.ExecuteAsync(entry);

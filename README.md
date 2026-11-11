@@ -32,17 +32,19 @@ The solution **builds on Linux** (including `-r win-x64`) for CI and cloud agent
 
 ## Usage
 
-1. **Add host** — IP, username, password, share path (see below), optional display name and domain.
+1. **Add host** — IP, username, password, optional share path (see below), optional display name and domain.
 2. **Import CSV** — bulk add hosts (`samples/hosts.sample.csv` uses fake passwords only).
 3. **Sidebar** — lists IP (and display name) with reachability (445 probe / connected / auth error). Ctrl- or Shift-click to select multiple hosts; **Delete** removes every selected row after confirmation.
 4. **Click a host** — connects with that row’s credentials and lists files in the main panel.
-5. **Navigate** — double-click folders; **Up** moves to the parent directory; breadcrumb shows the current UNC path.
-6. **Upload** — pick one or more local files and they are copied into the open folder; existing files prompt before being replaced. The folder button copies a whole local folder under its own name, including subfolders, and asks before merging into a folder that already exists.
-7. **Delete** — select a file or folder and press the trash button; a confirmation dialog appears first. Non-empty folders are deleted with their contents after the dialog spells out how many items will go.
-8. **Edit** — select a text file and press the pencil (or double-click it) to open it in the built-in editor; **Save** (Ctrl+S) writes it back to the share. See [Editing files](#editing-files-on-the-share).
-9. **Remote desktop** — select a host and press the monitor button to open that machine's desktop over VNC. See [Remote desktop (VNC)](#remote-desktop-vnc).
-10. **Refresh** — re-probes all hosts and reloads the current folder when connected.
-11. **Disconnect** — closes the SMB session.
+5. **Navigate** — double-click folders (or disk shares when browsing at `\\server`); **Up** moves to the parent directory. The **address bar** shows the current UNC path, can be edited, and **Go** (or Enter) navigates. Paths on the connected host work immediately; if the server IP matches another fleet host, the app switches hosts and uses that host's stored credentials. Unknown servers are rejected (credentials are never invented).
+6. **Upload** — pick one or more local files and they are copied into the open folder; existing files prompt before being replaced. The folder button copies a whole local folder under its own name, including subfolders, and asks before merging into a folder that already exists. **Drag and drop** files or folders from Explorer onto the file list (when connected inside a share folder); a confirmation lists the items and destination UNC first, then existing overwrite/merge prompts apply. Upload is disabled on the share list view (`\\ip` only).
+7. **Download** — select a file or folder and press the download button; pick a local destination folder. Existing local files/folders prompt before replace/merge (same style as upload). Disabled when disconnected, nothing is selected, or on the share list view.
+8. **Open in Explorer** — opens the current UNC in `explorer.exe` (including `\\ip` on the share list). Credentials are not written to Windows Credential Manager. If Explorer cannot reuse the app's temporary WNet session, the status bar explains that; an Explorer credential prompt is acceptable.
+9. **Delete** — select a file or folder and press the trash button; a confirmation dialog appears first. Non-empty folders are deleted with their contents after the dialog spells out how many items will go.
+10. **Edit** — select a text file and press the pencil (or double-click it) to open it in the built-in editor; **Save** (Ctrl+S) writes it back to the share. See [Editing files](#editing-files-on-the-share).
+11. **Remote desktop** — select a host and press the monitor button to open that machine's desktop over VNC. See [Remote desktop (VNC)](#remote-desktop-vnc).
+12. **Refresh** — re-probes all hosts and reloads the current folder when connected.
+13. **Disconnect** — closes the SMB session.
 
 ### Editing files on the share
 
@@ -83,14 +85,19 @@ usable while it is open.
 > VNC authentication is DES-based and weak. Only use it on a trusted LAN, or tunnel it. The stored VNC password is
 > encrypted with DPAPI on disk, but it is sent to the server with the RFB challenge — exactly like any other viewer.
 
-Share path format:
+Share path format (optional):
 
+- *(empty)* → authenticate to the server and list all disk shares at `\\{ip}` (admin shares such as `C$` are included). Double-click a share to connect and browse it. **Up** from a share root returns to the share list unless the host was saved with a fixed share path (see below).
 - `Data` → `\\{ip}\Data`
 - `Data\Reports` → starts in `\\{ip}\Data\Reports`
 
+When a host has a saved share path, **Up** still stops at that share's root (current behaviour). You can still type `\\{ip}` in the address bar to see all shares on that machine.
+
 ## CSV import format
 
-Required columns: `ip`, `username`, `password`, `share_path`.
+Required columns: `ip`, `username`, `password`.
+
+Optional column: `share_path` (may be empty to browse all shares).
 
 Optional columns: `display_name`, `domain`, `vnc_port`, `vnc_password`.
 
@@ -161,12 +168,21 @@ samples/
 
 ## v1 scope
 
-Included: host CRUD, CSV import, sidebar status, connect/browse/disconnect, upload into the open folder, delete file
-or folder with contents (confirmation spells out the item count), in-place text-file editing with encoding preserved,
-and remote desktop viewing over VNC.
+Included: host CRUD, CSV import, sidebar status, connect/browse/disconnect, optional share-less server browsing
+(`NetShareEnum` disk/admin shares), upload (picker and drag-and-drop) and download with overwrite prompts, delete file
+or folder with contents (confirmation spells out the item count), editable UNC address bar with fleet-aware navigation,
+open current path in Windows Explorer, in-place text-file editing with encoding preserved, and remote desktop viewing over VNC.
 
 Not included: copy/move between hosts, cross-host search, Windows service, bulk edit across hosts, Tight/ZRLE
 encodings or VNC clipboard sync.
+
+### Manual checks (Windows)
+
+1. Host with empty share path: connect, verify share list at `\\ip`, open `C$` or a data share, upload/download disabled on the list, enabled inside a share.
+2. Download file and folder to a local path; confirm replace/merge prompts match upload behaviour.
+3. Drag files and folders from Explorer onto the file list; confirm the batch confirm dialog and per-item overwrite prompts.
+4. Address bar: edit UNC, Go/Enter on same host and on another fleet host; verify unknown IP is rejected.
+5. **Open in Explorer** on a folder and on `\\ip`; confirm no Credential Manager entries are added by the app.
 
 ## License
 

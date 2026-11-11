@@ -160,8 +160,11 @@ public class FileEditorViewModelTests
 
         public bool IsConnected => true;
         public string? ConnectedUncRoot => @"\\10.0.0.5\Data";
+        public string? ConnectedServerUnc => @"\\10.0.0.5";
 
         public Task ConnectAsync(HostRecord host, CancellationToken cancellationToken = default) => Task.CompletedTask;
+
+        public Task ConnectShareAsync(string shareName, CancellationToken cancellationToken = default) => Task.CompletedTask;
 
         public Task DisconnectAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
 
@@ -172,6 +175,12 @@ public class FileEditorViewModelTests
             Task.CompletedTask;
 
         public Task UploadDirectoryAsync(string localDirectoryPath, string destinationDirectoryUnc, bool overwrite = false, CancellationToken cancellationToken = default) =>
+            Task.CompletedTask;
+
+        public Task DownloadFileAsync(string remoteFileUnc, string localDestinationDirectory, bool overwrite = false, CancellationToken cancellationToken = default) =>
+            Task.CompletedTask;
+
+        public Task DownloadDirectoryAsync(string remoteDirectoryUnc, string localDestinationDirectory, bool overwrite = false, CancellationToken cancellationToken = default) =>
             Task.CompletedTask;
 
         public Task DeleteEntryAsync(SmbFileEntry entry, bool recursive = false, CancellationToken cancellationToken = default) =>
