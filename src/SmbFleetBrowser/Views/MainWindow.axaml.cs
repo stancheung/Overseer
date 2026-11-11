@@ -150,7 +150,8 @@ public partial class MainWindow : Window
 
     private async Task<bool> ConfirmAsync(string title, string message)
     {
-        var dialog = new ConfirmWindow(title, message)
+        var isDelete = title.Contains("Delete", StringComparison.OrdinalIgnoreCase);
+        var dialog = new ConfirmWindow(title, message, isDelete ? "Delete" : "Confirm", destructive: isDelete)
         {
             WindowStartupLocation = WindowStartupLocation.CenterOwner
         };

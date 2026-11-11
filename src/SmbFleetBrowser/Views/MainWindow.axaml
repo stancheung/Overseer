@@ -181,7 +181,7 @@
                                  VerticalAlignment="Center" Margin="8,0"
                                  PlaceholderText="\\server\share\folder"
                                  KeyDown="OnAddressBarKeyDown" />
-                        <Button Grid.Column="2" Classes="icon" Content="&#xE775;"
+                        <Button Grid.Column="2" Classes="icon" Content="&#xE72A;"
                                 Command="{Binding NavigateAddressBarCommand}"
                                 ToolTip.Tip="Go to address" />
                         <Button Grid.Column="3" Classes="icon" Content="&#xE838;"

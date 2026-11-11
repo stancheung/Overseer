@@ -12,12 +12,17 @@ public partial class ConfirmWindow : Window
         ConfirmButton.Click += OnConfirmClick;
     }
 
-    public ConfirmWindow(string title, string message, string confirmText = "Delete") : this()
+    public ConfirmWindow(string title, string message, string confirmText = "Delete", bool destructive = true) : this()
     {
         Title = title;
         WindowTitle.Text = title;
         MessageText.Text = message;
         ConfirmButton.Content = confirmText;
+        if (!destructive)
+        {
+            ConfirmButton.Classes.Remove("danger");
+            ConfirmButton.Classes.Add("accent");
+        }
     }
 
     private void OnConfirmClick(object? sender, RoutedEventArgs e) => Close(true);
