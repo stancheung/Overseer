@@ -5,6 +5,7 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform;
+using SmbFleetBrowser.Services.Vnc.Input;
 using SmbFleetBrowser.ViewModels;
 
 namespace SmbFleetBrowser.Views;
@@ -17,10 +18,16 @@ public partial class VncViewerWindow : Window
     private WriteableBitmap? _bitmap;
     private int _buttonMask;
     private VncViewerViewModel? _viewModel;
+    private readonly IVncKeyboardCapture _keyboardCapture;
+    private bool _activated;
 
     public VncViewerWindow()
     {
         InitializeComponent();
+
+        _keyboardCapture = VncKeyboardCapture.Create();
+        _keyboardCapture.KeyCaptured += OnHookKeyCaptured;
+        _keyboardCapture.ReleaseCaptureRequested += OnHookReleaseCaptureRequested;
 
         RemoteSurface.Focusable = true;
         RemoteSurface.PointerMoved += OnPointerMoved;
@@ -32,6 +39,8 @@ public partial class VncViewerWindow : Window
 
         DataContextChanged += OnDataContextChanged;
         Opened += OnOpened;
+        Activated += OnWindowActivated;
+        Deactivated += OnWindowDeactivated;
     }
 
     private void OnDataContextChanged(object? sender, EventArgs e)
@@ -39,6 +48,7 @@ public partial class VncViewerWindow : Window
         if (_viewModel is not null)
         {
             _viewModel.FrameReady -= RenderFrame;
+            _viewModel.CaptureArmingChanged -= SyncKeyboardCapture;
         }
 
         _viewModel = DataContext as VncViewerViewModel;
@@ -48,15 +58,90 @@ public partial class VncViewerWindow : Window
         }
 
         _viewModel.FrameReady += RenderFrame;
+        _viewModel.CaptureArmingChanged += SyncKeyboardCapture;
+        SyncKeyboardCapture();
     }
 
     private void OnOpened(object? sender, EventArgs e)
     {
+        UpdateCaptureTarget();
         RemoteSurface.Focus();
         if (DataContext is VncViewerViewModel vm)
         {
             _ = vm.ConnectCommand.ExecuteAsync(null);
         }
+    }
+
+    private void OnWindowActivated(object? sender, EventArgs e)
+    {
+        _activated = true;
+        _viewModel?.NotifyVncWindowActive(true);
+        UpdateCaptureTarget();
+        SyncKeyboardCapture();
+    }
+
+    private void OnWindowDeactivated(object? sender, EventArgs e)
+    {
+        _activated = false;
+        _viewModel?.NotifyVncWindowActive(false);
+        StopKeyboardCapture();
+    }
+
+    private void UpdateCaptureTarget()
+    {
+        if (OperatingSystem.IsWindows() && TryGetPlatformHandle() is { } platformHandle)
+        {
+            _keyboardCapture.SetTargetWindow(platformHandle.Handle);
+        }
+    }
+
+    private void SyncKeyboardCapture()
+    {
+        if (_viewModel is null)
+        {
+            StopKeyboardCapture();
+            return;
+        }
+
+        if (_viewModel.CanArmSystemShortcutCapture && _activated)
+        {
+            if (!_keyboardCapture.IsActive)
+            {
+                UpdateCaptureTarget();
+                if (_keyboardCapture.Start())
+                {
+                    _viewModel.NotifyCaptureHookActive(true);
+                }
+            }
+        }
+        else
+        {
+            StopKeyboardCapture();
+        }
+    }
+
+    private void StopKeyboardCapture()
+    {
+        if (_keyboardCapture.IsActive)
+        {
+            _keyboardCapture.Stop();
+        }
+
+        _viewModel?.NotifyCaptureHookActive(false);
+    }
+
+    private void OnHookKeyCaptured(uint keysym, bool pressed)
+    {
+        _viewModel?.SendKeysym(keysym, pressed);
+    }
+
+    private void OnHookReleaseCaptureRequested()
+    {
+        Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+        {
+            _viewModel?.ForceReleaseSystemShortcutCapture();
+            StopKeyboardCapture();
+        });
     }
 
     private void RenderFrame()
@@ -129,7 +214,6 @@ public partial class VncViewerWindow : Window
             return false;
         }
 
-        // Image is Stretch="Uniform": one scale for both axes, centred in the surface.
         var scale = Math.Min(bounds.Width / width, bounds.Height / height);
         var mappedX = (point.X - (bounds.Width - width * scale) / 2) / scale;
         var mappedY = (point.Y - (bounds.Height - height * scale) / 2) / scale;
@@ -267,8 +351,12 @@ public partial class VncViewerWindow : Window
         if (_viewModel is not null)
         {
             _viewModel.FrameReady -= RenderFrame;
+            _viewModel.CaptureArmingChanged -= SyncKeyboardCapture;
             _ = _viewModel.StopSessionAsync();
         }
+
+        StopKeyboardCapture();
+        _keyboardCapture.Dispose();
 
         _bitmap?.Dispose();
         _bitmap = null;

@@ -70,6 +70,13 @@ usable while it is open.
   focus for keyboard input.
 - **Fit-to-window** scaling; the window shows the server's desktop name and resolution.
 - **Switch monitor** (UltraVNC servers) — cycles one monitor → next → … → full combined desktop, matching UltraVNC's SetSW toolbar action; the viewer accepts mid-session resizes without reconnecting.
+- **Send system shortcuts** (Windows, built-in viewer) — optional toolbar toggle (off by default) installs a low-level
+  keyboard hook while the viewer is connected and foreground. It swallows **Windows / Win+combos**, **Alt+Tab**,
+  **Alt+Esc**, **Alt+Space**, **Alt+F4**, **Ctrl+Esc**, and **F10**, forwarding them to the remote as RFB key events.
+  Ordinary typing still uses the normal Avalonia key path. While armed, a **Captured** badge is shown; press
+  **Ctrl+Alt+Shift+Esc** to release capture (that chord is never forwarded). The last toggle state is saved in
+  `settings.json`. **Send Ctrl+Alt+Del** sends a synthetic RFB combo (the real chord cannot be hooked). **Win+L** and
+  **Ctrl+Shift+Esc** likewise cannot be captured and stay local.
 - **Not supported:** Tight/ZRLE/JPEG-only servers, VNC over TLS/VeNCrypt, clipboard sync. If a server only offers
   those, use its own viewer.
 
