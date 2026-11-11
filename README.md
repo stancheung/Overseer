@@ -107,6 +107,10 @@ ip,username,password,share_path,display_name,domain,vnc_port,vnc_password
 192.168.10.11,fleet_user,secret,Data,WS-PC-011,CORP,5900,secretVnc
 ```
 
+Re-importing is safe: a row whose IP already exists updates that host instead of adding a duplicate,
+and columns the CSV omits keep their stored values — so you can import a plain four-column file to
+refresh credentials without losing hand-edited display names, domains or VNC settings.
+
 See `samples/hosts.sample.csv` for a safe template (no real secrets).
 
 ## Database location

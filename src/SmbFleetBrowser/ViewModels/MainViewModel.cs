@@ -322,10 +322,12 @@ public partial class MainViewModel : ViewModelBase
         {
             var text = await File.ReadAllTextAsync(path);
             var hosts = CsvHostImporter.Parse(text);
-            var count = _repository.ImportMany(hosts);
+            var result = _repository.ImportMany(hosts);
             LoadHosts();
             await ProbeAllHostsAsync();
-            StatusMessage = $"Imported {count} host(s) from CSV.";
+            StatusMessage = result.Updated == 0
+                ? $"Imported {result.Inserted} host(s) from CSV."
+                : $"Imported {result.Inserted} new host(s) and updated {result.Updated} existing one(s).";
         }
         catch (Exception ex)
         {

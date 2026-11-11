@@ -99,17 +99,62 @@ public sealed class HostRepository
         command.ExecuteNonQuery();
     }
 
-    public int ImportMany(IEnumerable<HostUpsert> hosts)
+    /// <summary>
+    /// Imports hosts, refreshing the row that already uses the same IP instead of adding a duplicate.
+    /// Values the CSV leaves out keep what is stored, so a re-import can add a VNC password without
+    /// wiping hand-edited display names, domains or the existing credentials.
+    /// </summary>
+    public ImportResult ImportMany(IEnumerable<HostUpsert> hosts)
     {
-        var count = 0;
+        var inserted = 0;
+        var updated = 0;
+
         foreach (var host in hosts)
         {
-            Insert(host);
-            count++;
+            var existing = FindByIp(host.IpAddress.Trim());
+            if (existing is null)
+            {
+                Insert(host);
+                inserted++;
+                continue;
+            }
+
+            Update(existing.Id, Merge(existing, host));
+            updated++;
         }
 
-        return count;
+        return new ImportResult(inserted, updated);
     }
+
+    private HostRecord? FindByIp(string ipAddress)
+    {
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText =
+            """
+            SELECT Id, IpAddress, Username, PasswordBlob, SharePath, DisplayName, Domain, CreatedAt, VncPort, VncPasswordBlob
+            FROM Hosts
+            WHERE IpAddress = $ip
+            ORDER BY Id
+            LIMIT 1;
+            """;
+        command.Parameters.AddWithValue("$ip", ipAddress);
+
+        using var reader = command.ExecuteReader();
+        return reader.Read() ? ReadHost(reader) : null;
+    }
+
+    private static HostUpsert Merge(HostRecord existing, HostUpsert incoming) => new()
+    {
+        IpAddress = incoming.IpAddress.Trim(),
+        Username = incoming.Username.Trim(),
+        Password = string.IsNullOrEmpty(incoming.Password) ? existing.Password : incoming.Password,
+        SharePath = incoming.SharePath.Trim(),
+        DisplayName = incoming.DisplayName ?? existing.DisplayName,
+        Domain = incoming.Domain ?? existing.Domain,
+        VncPort = incoming.VncPort ?? existing.VncPort,
+        VncPassword = string.IsNullOrWhiteSpace(incoming.VncPassword) ? existing.VncPassword : incoming.VncPassword
+    };
 
     private void EnsureSchema()
     {
