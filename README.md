@@ -90,18 +90,21 @@ Share path format:
 
 ## CSV import format
 
-Required columns (header row optional):
+Required columns: `ip`, `username`, `password`, `share_path`.
 
-```text
-ip,username,password,share_path
-```
+Optional columns: `display_name`, `domain`, `vnc_port`, `vnc_password`.
 
-Optional columns: `display_name`, `domain`.
+With a header row the columns are matched by name, so they can appear in any order and common
+spellings are accepted (`host`, `user`, `share`, `IP Address`, `VNC Port`, `VNC Password`, …). Without
+a header the columns must follow the positional order above, with the optional ones starting at
+position 5. `vnc_password` sets the remote-desktop password per host; `vnc_port` defaults to 5900 when
+empty. Both are stored with the same DPAPI protection as the SMB password.
 
 Example:
 
 ```text
-192.168.10.11,fleet_user,secret,Data,WS-PC-011,CORP
+ip,username,password,share_path,display_name,domain,vnc_port,vnc_password
+192.168.10.11,fleet_user,secret,Data,WS-PC-011,CORP,5900,secretVnc
 ```
 
 See `samples/hosts.sample.csv` for a safe template (no real secrets).
