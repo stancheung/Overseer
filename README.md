@@ -7,7 +7,7 @@ Avalonia desktop app for browsing the same SMB share layout across many Windows 
 - **OS:** Windows 10/11 or Windows Server (SMB + DPAPI). The app is intended to run on your admin/jump machine on the LAN.
 - **Network:** TCP **445** open to each target host (SMB). Sidebar status uses a quick port-445 probe; browsing uses authenticated SMB.
 - **Remote desktop (optional):** TCP **5900** (or the per-host VNC port) open to hosts you want to view over VNC.
-- **.NET:** [.NET 9 SDK](https://dotnet.microsoft.com/download) on the build/run machine.
+- **.NET:** [.NET 10 SDK](https://dotnet.microsoft.com/download) on the build/run machine.
 
 ## Build & run (Windows Server / Win11)
 
@@ -23,7 +23,7 @@ dotnet run --project src/SmbFleetBrowser/SmbFleetBrowser.csproj -c Release
 
 ```powershell
 dotnet publish src/SmbFleetBrowser/SmbFleetBrowser.csproj -c Release -r win-x64 --self-contained false
-# Output: src/SmbFleetBrowser/bin/Release/net9.0/win-x64/publish/
+# Output: src/SmbFleetBrowser/bin/Release/net10.0/win-x64/publish/
 ```
 
 ### Linux / CI note
