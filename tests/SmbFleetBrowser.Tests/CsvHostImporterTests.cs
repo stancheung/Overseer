@@ -156,7 +156,7 @@ public class CsvHostImporterTests
         try
         {
             var repository = new HostRepository(dbPath, new PlainTextPasswordProtector());
-            Assert.Equal(1, repository.ImportMany(CsvHostImporter.Parse(csv)));
+            Assert.Equal(1, repository.ImportMany(CsvHostImporter.Parse(csv)).Inserted);
 
             var stored = Assert.Single(repository.GetAll());
             Assert.Equal("10.0.9.29", stored.IpAddress);
