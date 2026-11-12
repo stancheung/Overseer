@@ -132,11 +132,20 @@ public class WindowRenderingTests
                 Assert.NotNull(label);
                 Assert.NotNull(working);
 
+                var cancel = window.FindControl<Button>("CancelTransferButton");
+                Assert.NotNull(cancel);
+
                 viewModel.IsTransferring = false;
                 viewModel.IsBusy = true;
                 window.UpdateLayout();
                 var idleHeight = status.Bounds.Height;
                 var idleWorkingHeight = working.Bounds.Height;
+                var idleStatusMid = OriginInWindow(status, window).Y + status.Bounds.Height / 2;
+                var idleWorkingMid = OriginInWindow(working, window).Y + working.Bounds.Height / 2;
+                Assert.True(Math.Abs(idleStatusMid - idleWorkingMid) <= 2);
+                Assert.True(idleWorkingHeight < 28);
+                Assert.True(working.IsEffectivelyVisible, "Working chip should show while busy and idle");
+                Assert.False(cancel.IsEffectivelyVisible, "Cancel should be hidden while idle");
 
                 viewModel.IsTransferring = true;
                 viewModel.TransferPercent = 42;
@@ -144,27 +153,26 @@ public class WindowRenderingTests
 
                 Assert.Equal(56, status.Bounds.Height, 0.5);
                 Assert.Equal(idleHeight, status.Bounds.Height, 0.5);
-                Assert.True(fill.IsEffectivelyVisible);
+                Assert.True(cancel.IsEffectivelyVisible, "Cancel should show while transferring");
+                Assert.False(working.IsEffectivelyVisible, "Working chip should hide while transferring");
+                Assert.True(fill.IsEffectivelyVisible, "Progress fill should show while transferring");
                 Assert.Equal(75.6, fill.Width, 0.1);
                 Assert.NotNull(fill.Background);
-                Assert.True(working.Bounds.Height < 28);
-                Assert.Equal(idleWorkingHeight, working.Bounds.Height, 0.5);
+                Assert.True(cancel.Bounds.Height is > 16 and < 36);
 
                 var shortOrigin = OriginInWindow(fill, window);
                 viewModel.TransferLabel = "Uploading configuration-backup-from-the-file-server-that-is-quite-long.xlsx";
                 window.UpdateLayout();
                 var longOrigin = OriginInWindow(fill, window);
                 var labelOrigin = OriginInWindow(label, window);
-                var statusOrigin = OriginInWindow(status, window);
-                var workingOrigin = OriginInWindow(working, window);
+                var statusMid = OriginInWindow(status, window).Y + status.Bounds.Height / 2;
+                var cancelMid = OriginInWindow(cancel, window).Y + cancel.Bounds.Height / 2;
 
                 Assert.Equal(shortOrigin.X, longOrigin.X, 0.5);
                 Assert.Equal(shortOrigin.Y, longOrigin.Y, 0.5);
                 Assert.True(labelOrigin.Y + label.Bounds.Height <= longOrigin.Y + 0.5);
                 Assert.Equal(longOrigin.X, labelOrigin.X, 1);
-                var statusMid = statusOrigin.Y + status.Bounds.Height / 2;
-                var workingMid = workingOrigin.Y + working.Bounds.Height / 2;
-                Assert.True(Math.Abs(statusMid - workingMid) <= 1);
+                Assert.True(Math.Abs(statusMid - cancelMid) <= 2);
 
                 var frame = window.CaptureRenderedFrame();
                 Assert.NotNull(frame);

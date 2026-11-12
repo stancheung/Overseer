@@ -74,7 +74,19 @@ public partial class MainViewModel : ViewModelBase
 
     public bool ShowReadyStatus => !IsTransferring;
 
-    partial void OnIsTransferringChanged(bool value) => OnPropertyChanged(nameof(ShowReadyStatus));
+    public bool ShowWorkingBadge => IsBusy && !IsTransferring;
+
+    partial void OnIsBusyChanged(bool value) => OnPropertyChanged(nameof(ShowWorkingBadge));
+
+    partial void OnIsTransferringChanged(bool value)
+    {
+        OnPropertyChanged(nameof(ShowReadyStatus));
+        OnPropertyChanged(nameof(ShowWorkingBadge));
+        CancelTransferCommand.NotifyCanExecuteChanged();
+    }
+
+    [RelayCommand(CanExecute = nameof(IsTransferring))]
+    private void CancelTransfer() => _busyCts?.Cancel();
 
     public int TotalHosts => Hosts.Count;
     public int OnlineCount => Hosts.Count(h => h.Reachability is HostReachability.Online or HostReachability.Connected);
@@ -729,6 +741,7 @@ public partial class MainViewModel : ViewModelBase
         catch (OperationCanceledException)
         {
             StatusMessage = "Folder upload cancelled.";
+            await ReloadDirectoryAsync();
         }
         catch (Exception ex)
         {
@@ -1161,6 +1174,10 @@ public partial class MainViewModel : ViewModelBase
     private IProgress<TransferProgress> BeginTransfer(string verb)
     {
         var generation = ++_transferGeneration;
+        IsTransferring = true;
+        TransferLabel = verb;
+        TransferPercent = 0;
+        TransferDetail = string.Empty;
         return new Progress<TransferProgress>(progress =>
         {
             if (generation != _transferGeneration)
@@ -1312,6 +1329,7 @@ public partial class MainViewModel : ViewModelBase
         var uploaded = 0;
         var skipped = 0;
         var failures = new List<string>();
+        var cancelled = false;
         var progress = BeginTransfer("Uploading");
 
         try
@@ -1388,8 +1406,8 @@ public partial class MainViewModel : ViewModelBase
         }
         catch (OperationCanceledException)
         {
+            cancelled = true;
             StatusMessage = "Upload cancelled.";
-            return;
         }
         catch (Exception ex)
         {
@@ -1406,7 +1424,10 @@ public partial class MainViewModel : ViewModelBase
             await ReloadDirectoryAsync();
         }
 
-        StatusMessage = BuildUploadSummary(uploaded, skipped, failures);
+        if (!cancelled)
+        {
+            StatusMessage = BuildUploadSummary(uploaded, skipped, failures);
+        }
     }
 
     private static string BuildDropUploadSummary(IReadOnlyList<string> paths)

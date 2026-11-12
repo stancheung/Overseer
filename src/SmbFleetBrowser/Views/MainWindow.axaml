@@ -339,11 +339,17 @@
                         </StackPanel>
                     </StackPanel>
                 </Panel>
-                <Border Name="WorkingBadge" Grid.Column="1" VerticalAlignment="Center" Margin="16,0,0,0"
-                        IsVisible="{Binding IsBusy}"
-                        Background="{DynamicResource AccentTint}" CornerRadius="10" Padding="9,2">
-                    <TextBlock Text="Working…" FontSize="11" Foreground="{DynamicResource Accent}" />
-                </Border>
+                <Panel Grid.Column="1" Margin="16,0,0,0" VerticalAlignment="Center">
+                    <Border Name="WorkingBadge" VerticalAlignment="Center"
+                            IsVisible="{Binding ShowWorkingBadge}"
+                            Background="{DynamicResource AccentTint}" CornerRadius="10" Padding="9,2">
+                        <TextBlock Text="Working…" FontSize="11" Foreground="{DynamicResource Accent}" />
+                    </Border>
+                    <Button Name="CancelTransferButton" Content="Cancel"
+                            VerticalAlignment="Center" MinHeight="28" Padding="12,4"
+                            IsVisible="{Binding IsTransferring}"
+                            Command="{Binding CancelTransferCommand}" />
+                </Panel>
             </Grid>
         </Border>
     </Grid>
