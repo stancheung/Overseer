@@ -186,4 +186,65 @@ public class FileTransferTests : IDisposable
         Assert.True(await service.ExistsAsync(dir));
         Assert.False(await service.ExistsAsync(Path.Combine(_root, "missing.txt")));
     }
+
+    [Fact]
+    public async Task UploadFile_reports_progress_until_the_file_is_copied()
+    {
+        var length = 1024 * 1024;
+        var source = Path.Combine(_root, "payload.bin");
+        await File.WriteAllBytesAsync(source, new byte[length]);
+        var destination = Path.Combine(_root, "share");
+        Directory.CreateDirectory(destination);
+
+        var reports = new List<TransferProgress>();
+        var service = new WindowsSmbConnectionService();
+        var task = service.UploadFileAsync(source, destination, overwrite: true, new CollectProgress(reports), CancellationToken.None);
+        Assert.False(task.IsCompleted);
+        await task;
+
+        Assert.Equal(length, new FileInfo(Path.Combine(destination, "payload.bin")).Length);
+        Assert.Contains(reports, report => report.BytesTransferred == length && report.TotalBytes == length);
+        Assert.True(reports.Count >= 2);
+        Assert.Equal("payload.bin", reports[^1].Name);
+    }
+
+    [Fact]
+    public async Task DownloadFile_reports_progress_until_the_file_is_copied()
+    {
+        var length = 768 * 1024;
+        var remote = Path.Combine(_root, "remote.bin");
+        await File.WriteAllBytesAsync(remote, new byte[length]);
+        var destination = Path.Combine(_root, "local");
+        Directory.CreateDirectory(destination);
+
+        var reports = new List<TransferProgress>();
+        var service = new WindowsSmbConnectionService();
+        await service.DownloadFileAsync(remote, destination, overwrite: true, new CollectProgress(reports), CancellationToken.None);
+
+        Assert.Equal(length, new FileInfo(Path.Combine(destination, "remote.bin")).Length);
+        Assert.Contains(reports, report => report.BytesTransferred == length);
+        Assert.True(reports.Count >= 2);
+    }
+
+    [Fact]
+    public async Task Connect_to_a_closed_port_fails_without_calling_native_smb()
+    {
+        var service = new WindowsSmbConnectionService();
+        var ex = await Assert.ThrowsAsync<IOException>(() => service.ConnectAsync(new HostRecord
+        {
+            IpAddress = "127.0.0.1",
+            Username = "fleet",
+            Password = "secret",
+            SharePath = "Data"
+        }));
+
+        Assert.Contains("is down", ex.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("445", ex.Message);
+        Assert.False(service.IsConnected);
+    }
+
+    private sealed class CollectProgress(List<TransferProgress> reports) : IProgress<TransferProgress>
+    {
+        public void Report(TransferProgress value) => reports.Add(value);
+    }
 }

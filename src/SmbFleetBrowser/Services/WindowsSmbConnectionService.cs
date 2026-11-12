@@ -27,44 +27,68 @@ public sealed class WindowsSmbConnectionService : ISmbConnectionService
     public string? ConnectedUncRoot => _connectedShareRoot;
     public string? ConnectedServerUnc => _connectedServerUnc;
 
-    public Task ConnectAsync(HostRecord host, CancellationToken cancellationToken = default)
+    public async Task ConnectAsync(HostRecord host, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        DisconnectInternal();
 
-        _host = host;
-        _connectedServerUnc = UncPathBuilder.BuildServerUnc(host.IpAddress);
-
-        var (shareName, _) = UncPathBuilder.ParseSharePath(host.SharePath);
-        if (string.IsNullOrEmpty(shareName))
+        // WNet and NetShareEnum against a host that is not listening can fault inside mpr/netapi32
+        // and take down the process. A closed port 445 means the host is down, so stop here.
+        var reachable = await SmbPortProbe.IsPort445OpenAsync(host.IpAddress, timeoutMs: 2000, cancellationToken)
+            .ConfigureAwait(false);
+        if (!reachable)
         {
-            AddConnection(UncPathBuilder.BuildUncRoot(host.IpAddress, "IPC$"), host);
-            _connectedShareRoot = null;
-            return Task.CompletedTask;
+            throw new IOException($"{host.IpAddress} is down. TCP port 445 did not respond.");
         }
 
-        var uncRoot = UncPathBuilder.BuildUncRoot(host.IpAddress, shareName);
-        AddConnection(uncRoot, host);
-        _connectedShareRoot = uncRoot;
-        return Task.CompletedTask;
+        await Task.Run(() => ConnectCore(host, cancellationToken), cancellationToken).ConfigureAwait(false);
+    }
+
+    private void ConnectCore(HostRecord host, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        try
+        {
+            DisconnectInternal();
+            _host = host;
+            _connectedServerUnc = UncPathBuilder.BuildServerUnc(host.IpAddress);
+
+            var (shareName, _) = UncPathBuilder.ParseSharePath(host.SharePath);
+            if (string.IsNullOrEmpty(shareName))
+            {
+                AddConnection(UncPathBuilder.BuildUncRoot(host.IpAddress, "IPC$"), host);
+                _connectedShareRoot = null;
+                return;
+            }
+
+            var uncRoot = UncPathBuilder.BuildUncRoot(host.IpAddress, shareName);
+            AddConnection(uncRoot, host);
+            _connectedShareRoot = uncRoot;
+        }
+        catch
+        {
+            DisconnectInternal();
+            throw;
+        }
     }
 
     public Task ConnectShareAsync(string shareName, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        if (_host is null)
+        return Task.Run(() =>
         {
-            throw new InvalidOperationException("Connect to a host before opening a share.");
-        }
+            if (_host is null)
+            {
+                throw new InvalidOperationException("Connect to a host before opening a share.");
+            }
 
-        var uncRoot = UncPathBuilder.BuildUncRoot(_host.IpAddress, shareName);
-        if (!IsResourceConnected(uncRoot))
-        {
-            AddConnection(uncRoot, _host);
-        }
+            var uncRoot = UncPathBuilder.BuildUncRoot(_host.IpAddress, shareName);
+            if (!IsResourceConnected(uncRoot))
+            {
+                AddConnection(uncRoot, _host);
+            }
 
-        _connectedShareRoot = uncRoot;
-        return Task.CompletedTask;
+            _connectedShareRoot = uncRoot;
+        }, cancellationToken);
     }
 
     public Task DisconnectAsync(CancellationToken cancellationToken = default)
@@ -75,6 +99,12 @@ public sealed class WindowsSmbConnectionService : ISmbConnectionService
     }
 
     public Task<IReadOnlyList<SmbFileEntry>> ListDirectoryAsync(string directoryUncPath, CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        return Task.Run(() => ListDirectoryCore(directoryUncPath, cancellationToken), cancellationToken);
+    }
+
+    private IReadOnlyList<SmbFileEntry> ListDirectoryCore(string directoryUncPath, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
 
@@ -90,7 +120,7 @@ public sealed class WindowsSmbConnectionService : ISmbConnectionService
                 throw new ArgumentException("Invalid UNC path.", nameof(directoryUncPath));
             }
 
-            return Task.FromResult<IReadOnlyList<SmbFileEntry>>(EnumerateDiskShares(parsed.Server));
+            return EnumerateDiskShares(parsed.Server);
         }
 
         if (!Directory.Exists(directoryUncPath))
@@ -125,13 +155,44 @@ public sealed class WindowsSmbConnectionService : ISmbConnectionService
             });
         }
 
-        return Task.FromResult<IReadOnlyList<SmbFileEntry>>(entries.OrderByDescending(e => e.IsDirectory).ThenBy(e => e.Name, StringComparer.OrdinalIgnoreCase).ToList());
+        return entries.OrderByDescending(e => e.IsDirectory).ThenBy(e => e.Name, StringComparer.OrdinalIgnoreCase).ToList();
     }
 
     public Task UploadFileAsync(string localFilePath, string destinationDirectoryUnc, bool overwrite = false, CancellationToken cancellationToken = default)
+        => UploadFileAsync(localFilePath, destinationDirectoryUnc, overwrite, progress: null, cancellationToken);
+
+    public Task UploadFileAsync(string localFilePath, string destinationDirectoryUnc, bool overwrite, IProgress<TransferProgress>? progress, CancellationToken cancellationToken)
+    {
+        return Task.Run(() => UploadFileCoreAsync(localFilePath, destinationDirectoryUnc, overwrite, progress, cancellationToken), cancellationToken);
+    }
+
+    public Task UploadDirectoryAsync(string localDirectoryPath, string destinationDirectoryUnc, bool overwrite = false, CancellationToken cancellationToken = default)
+        => UploadDirectoryAsync(localDirectoryPath, destinationDirectoryUnc, overwrite, progress: null, cancellationToken);
+
+    public Task UploadDirectoryAsync(string localDirectoryPath, string destinationDirectoryUnc, bool overwrite, IProgress<TransferProgress>? progress, CancellationToken cancellationToken)
+    {
+        return Task.Run(() => UploadDirectoryCoreAsync(localDirectoryPath, destinationDirectoryUnc, overwrite, progress, cancellationToken), cancellationToken);
+    }
+
+    public Task DownloadFileAsync(string remoteFileUnc, string localDestinationDirectory, bool overwrite = false, CancellationToken cancellationToken = default)
+        => DownloadFileAsync(remoteFileUnc, localDestinationDirectory, overwrite, progress: null, cancellationToken);
+
+    public Task DownloadFileAsync(string remoteFileUnc, string localDestinationDirectory, bool overwrite, IProgress<TransferProgress>? progress, CancellationToken cancellationToken)
+    {
+        return Task.Run(() => DownloadFileCoreAsync(remoteFileUnc, localDestinationDirectory, overwrite, progress, cancellationToken), cancellationToken);
+    }
+
+    public Task DownloadDirectoryAsync(string remoteDirectoryUnc, string localDestinationDirectory, bool overwrite = false, CancellationToken cancellationToken = default)
+        => DownloadDirectoryAsync(remoteDirectoryUnc, localDestinationDirectory, overwrite, progress: null, cancellationToken);
+
+    public Task DownloadDirectoryAsync(string remoteDirectoryUnc, string localDestinationDirectory, bool overwrite, IProgress<TransferProgress>? progress, CancellationToken cancellationToken)
+    {
+        return Task.Run(() => DownloadDirectoryCoreAsync(remoteDirectoryUnc, localDestinationDirectory, overwrite, progress, cancellationToken), cancellationToken);
+    }
+
+    private static async Task UploadFileCoreAsync(string localFilePath, string destinationDirectoryUnc, bool overwrite, IProgress<TransferProgress>? progress, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-
         if (!File.Exists(localFilePath))
         {
             throw new FileNotFoundException($"Local file not found: {localFilePath}", localFilePath);
@@ -142,15 +203,16 @@ public sealed class WindowsSmbConnectionService : ISmbConnectionService
             throw new DirectoryNotFoundException($"Destination folder not found: {destinationDirectoryUnc}");
         }
 
-        var destination = Path.Combine(destinationDirectoryUnc, Path.GetFileName(localFilePath));
-        File.Copy(localFilePath, destination, overwrite);
-        return Task.CompletedTask;
+        var name = Path.GetFileName(localFilePath);
+        var destination = Path.Combine(destinationDirectoryUnc, name);
+        var length = new FileInfo(localFilePath).Length;
+        await CopyFileWithProgressAsync(localFilePath, destination, overwrite, name, 0, length, progress, cancellationToken)
+            .ConfigureAwait(false);
     }
 
-    public Task UploadDirectoryAsync(string localDirectoryPath, string destinationDirectoryUnc, bool overwrite = false, CancellationToken cancellationToken = default)
+    private static async Task UploadDirectoryCoreAsync(string localDirectoryPath, string destinationDirectoryUnc, bool overwrite, IProgress<TransferProgress>? progress, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-
         var source = new DirectoryInfo(localDirectoryPath);
         if (!source.Exists)
         {
@@ -168,14 +230,12 @@ public sealed class WindowsSmbConnectionService : ISmbConnectionService
             throw new IOException($"Folder already exists: {target}");
         }
 
-        CopyDirectoryToRemote(source.FullName, target, cancellationToken);
-        return Task.CompletedTask;
+        await CopyTreeWithProgressAsync(source.FullName, target, progress, cancellationToken).ConfigureAwait(false);
     }
 
-    public Task DownloadFileAsync(string remoteFileUnc, string localDestinationDirectory, bool overwrite = false, CancellationToken cancellationToken = default)
+    private static async Task DownloadFileCoreAsync(string remoteFileUnc, string localDestinationDirectory, bool overwrite, IProgress<TransferProgress>? progress, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-
         if (!File.Exists(remoteFileUnc))
         {
             throw new FileNotFoundException($"Remote file not found: {remoteFileUnc}", remoteFileUnc);
@@ -187,14 +247,15 @@ public sealed class WindowsSmbConnectionService : ISmbConnectionService
         }
 
         var destination = UncPathBuilder.CombineDownloadFile(localDestinationDirectory, remoteFileUnc);
-        File.Copy(remoteFileUnc, destination, overwrite);
-        return Task.CompletedTask;
+        var name = Path.GetFileName(destination);
+        var length = new FileInfo(remoteFileUnc).Length;
+        await CopyFileWithProgressAsync(remoteFileUnc, destination, overwrite, name, 0, length, progress, cancellationToken)
+            .ConfigureAwait(false);
     }
 
-    public Task DownloadDirectoryAsync(string remoteDirectoryUnc, string localDestinationDirectory, bool overwrite = false, CancellationToken cancellationToken = default)
+    private static async Task DownloadDirectoryCoreAsync(string remoteDirectoryUnc, string localDestinationDirectory, bool overwrite, IProgress<TransferProgress>? progress, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-
         if (!Directory.Exists(remoteDirectoryUnc))
         {
             throw new DirectoryNotFoundException($"Remote folder not found: {remoteDirectoryUnc}");
@@ -211,8 +272,7 @@ public sealed class WindowsSmbConnectionService : ISmbConnectionService
             throw new IOException($"Folder already exists: {target}");
         }
 
-        CopyDirectoryToLocal(remoteDirectoryUnc, target, cancellationToken);
-        return Task.CompletedTask;
+        await CopyTreeWithProgressAsync(remoteDirectoryUnc, target, progress, cancellationToken).ConfigureAwait(false);
     }
 
     public Task DeleteEntryAsync(SmbFileEntry entry, bool recursive = false, CancellationToken cancellationToken = default)
@@ -249,7 +309,7 @@ public sealed class WindowsSmbConnectionService : ISmbConnectionService
     public Task<bool> ExistsAsync(string uncPath, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        return Task.FromResult(File.Exists(uncPath) || Directory.Exists(uncPath));
+        return Task.Run(() => File.Exists(uncPath) || Directory.Exists(uncPath), cancellationToken);
     }
 
     public Task<RemoteTextDocument> ReadTextFileAsync(string filePath, CancellationToken cancellationToken = default)
@@ -281,39 +341,111 @@ public sealed class WindowsSmbConnectionService : ISmbConnectionService
         return Task.CompletedTask;
     }
 
-    private static void CopyDirectoryToRemote(string sourceDir, string targetDir, CancellationToken cancellationToken)
+    private const int CopyBufferSize = 128 * 1024;
+
+    private static async Task CopyTreeWithProgressAsync(string sourceRoot, string targetRoot, IProgress<TransferProgress>? progress, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        Directory.CreateDirectory(targetDir);
-
-        foreach (var file in Directory.EnumerateFiles(sourceDir))
+        Directory.CreateDirectory(targetRoot);
+        foreach (var directory in Directory.EnumerateDirectories(sourceRoot, "*", SearchOption.AllDirectories))
         {
             cancellationToken.ThrowIfCancellationRequested();
-            File.Copy(file, Path.Combine(targetDir, Path.GetFileName(file)), overwrite: true);
+            Directory.CreateDirectory(Path.Combine(targetRoot, Path.GetRelativePath(sourceRoot, directory)));
         }
 
-        foreach (var directory in Directory.EnumerateDirectories(sourceDir))
+        var files = Directory.EnumerateFiles(sourceRoot, "*", SearchOption.AllDirectories)
+            .Select(path => (Path: path, Length: new FileInfo(path).Length))
+            .ToList();
+        var total = files.Sum(file => file.Length);
+        long completed = 0;
+        if (files.Count == 0)
+        {
+            progress?.Report(new TransferProgress(Path.GetFileName(targetRoot), 0, 0));
+            return;
+        }
+
+        foreach (var file in files)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            CopyDirectoryToRemote(directory, Path.Combine(targetDir, Path.GetFileName(directory)), cancellationToken);
+            var relative = Path.GetRelativePath(sourceRoot, file.Path);
+            var destination = Path.Combine(targetRoot, relative);
+            var name = Path.GetFileName(file.Path);
+            await CopyFileWithProgressAsync(file.Path, destination, overwrite: true, name, completed, total, progress, cancellationToken)
+                .ConfigureAwait(false);
+            completed += file.Length;
         }
     }
 
-    private static void CopyDirectoryToLocal(string sourceDir, string targetDir, CancellationToken cancellationToken)
+    private static async Task CopyFileWithProgressAsync(
+        string source,
+        string destination,
+        bool overwrite,
+        string displayName,
+        long alreadyCompleted,
+        long grandTotal,
+        IProgress<TransferProgress>? progress,
+        CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        Directory.CreateDirectory(targetDir);
-
-        foreach (var file in Directory.EnumerateFiles(sourceDir))
+        if (!overwrite && File.Exists(destination))
         {
-            cancellationToken.ThrowIfCancellationRequested();
-            File.Copy(file, Path.Combine(targetDir, Path.GetFileName(file)), overwrite: true);
+            throw new IOException($"The file '{destination}' already exists.");
         }
 
-        foreach (var directory in Directory.EnumerateDirectories(sourceDir))
+        var directory = Path.GetDirectoryName(destination);
+        if (!string.IsNullOrEmpty(directory))
         {
-            cancellationToken.ThrowIfCancellationRequested();
-            CopyDirectoryToLocal(directory, Path.Combine(targetDir, Path.GetFileName(directory)), cancellationToken);
+            Directory.CreateDirectory(directory);
+        }
+
+        var length = new FileInfo(source).Length;
+        var mode = overwrite ? FileMode.Create : FileMode.CreateNew;
+        var completedThisFile = false;
+        var startedWriting = false;
+        try
+        {
+            await using var input = new FileStream(source, FileMode.Open, FileAccess.Read, FileShare.Read, CopyBufferSize, FileOptions.Asynchronous | FileOptions.SequentialScan);
+            await using var output = new FileStream(destination, mode, FileAccess.Write, FileShare.None, CopyBufferSize, FileOptions.Asynchronous);
+            startedWriting = true;
+            var buffer = new byte[CopyBufferSize];
+            long copied = 0;
+            long lastReported = -1;
+            while (true)
+            {
+                var read = await input.ReadAsync(buffer.AsMemory(0, buffer.Length), cancellationToken).ConfigureAwait(false);
+                if (read == 0)
+                {
+                    break;
+                }
+
+                await output.WriteAsync(buffer.AsMemory(0, read), cancellationToken).ConfigureAwait(false);
+                copied += read;
+                var transferred = alreadyCompleted + copied;
+                if (lastReported < 0 || transferred - lastReported >= CopyBufferSize * 2 || copied == length)
+                {
+                    lastReported = transferred;
+                    progress?.Report(new TransferProgress(displayName, transferred, grandTotal));
+                }
+            }
+
+            progress?.Report(new TransferProgress(displayName, alreadyCompleted + length, grandTotal));
+            completedThisFile = true;
+        }
+        finally
+        {
+            if (startedWriting && !completedThisFile)
+            {
+                try
+                {
+                    if (File.Exists(destination))
+                    {
+                        File.Delete(destination);
+                    }
+                }
+                catch (IOException)
+                {
+                }
+            }
         }
     }
 
@@ -323,20 +455,31 @@ public sealed class WindowsSmbConnectionService : ISmbConnectionService
         var entries = new List<SmbFileEntry>();
 
         var resumeHandle = 0;
-        var result = NetShareEnum(serverUnc, 1, out var buffer, -1, out var entriesRead, out _, ref resumeHandle);
-        if (result is not 0 and not 234)
-        {
-            throw new Win32Exception(result, $"NetShareEnum failed for {serverUnc} (error {result}).");
-        }
-
+        var buffer = IntPtr.Zero;
         try
         {
+            var result = NetShareEnum(serverUnc, 1, ref buffer, -1, out var entriesRead, out _, ref resumeHandle);
+            if (result is not 0 and not 234)
+            {
+                throw new IOException($"Could not list shares on {serverUnc}. The host may be down (error {result}).");
+            }
+
+            if (buffer == IntPtr.Zero || entriesRead <= 0)
+            {
+                return [];
+            }
+
+            if (entriesRead > 100_000)
+            {
+                throw new IOException($"Share list from {serverUnc} was unreadable.");
+            }
+
             var itemSize = Marshal.SizeOf<ShareInfo1>();
             for (var i = 0; i < entriesRead; i++)
             {
                 var ptr = IntPtr.Add(buffer, i * itemSize);
                 var info = Marshal.PtrToStructure<ShareInfo1>(ptr);
-                if (!IsBrowsableDiskShare(info.shi1_type, info.shi1_netname))
+                if (string.IsNullOrEmpty(info.shi1_netname) || !IsBrowsableDiskShare(info.shi1_type, info.shi1_netname))
                 {
                     continue;
                 }
@@ -354,7 +497,10 @@ public sealed class WindowsSmbConnectionService : ISmbConnectionService
         }
         finally
         {
-            NetApiBufferFree(buffer);
+            if (buffer != IntPtr.Zero)
+            {
+                NetApiBufferFree(buffer);
+            }
         }
 
         return entries.OrderBy(e => e.Name, StringComparer.OrdinalIgnoreCase).ToList();
@@ -447,7 +593,7 @@ public sealed class WindowsSmbConnectionService : ISmbConnectionService
     private static extern int NetShareEnum(
         string serverName,
         int level,
-        out IntPtr bufPtr,
+        ref IntPtr bufPtr,
         int prefMaxLen,
         out int entriesRead,
         out int totalEntries,
