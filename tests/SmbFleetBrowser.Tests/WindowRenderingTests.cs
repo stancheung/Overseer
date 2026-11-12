@@ -123,24 +123,48 @@ public class WindowRenderingTests
                 var window = new MainWindow { DataContext = viewModel, Width = 1240, Height = 800 };
                 window.Show();
 
+                var status = window.FindControl<Border>("StatusBar");
                 var fill = window.FindControl<Border>("TransferFill");
                 var label = window.FindControl<TextBlock>("TransferLabelText");
+                var working = window.FindControl<Border>("WorkingBadge");
+                Assert.NotNull(status);
                 Assert.NotNull(fill);
                 Assert.NotNull(label);
+                Assert.NotNull(working);
+
+                viewModel.IsTransferring = false;
+                viewModel.IsBusy = true;
+                window.UpdateLayout();
+                var idleHeight = status.Bounds.Height;
+                var idleWorkingHeight = working.Bounds.Height;
+
+                viewModel.IsTransferring = true;
+                viewModel.TransferPercent = 42;
+                window.UpdateLayout();
+
+                Assert.Equal(56, status.Bounds.Height, 0.5);
+                Assert.Equal(idleHeight, status.Bounds.Height, 0.5);
                 Assert.True(fill.IsEffectivelyVisible);
                 Assert.Equal(75.6, fill.Width, 0.1);
                 Assert.NotNull(fill.Background);
+                Assert.True(working.Bounds.Height < 28);
+                Assert.Equal(idleWorkingHeight, working.Bounds.Height, 0.5);
 
                 var shortOrigin = OriginInWindow(fill, window);
                 viewModel.TransferLabel = "Uploading configuration-backup-from-the-file-server-that-is-quite-long.xlsx";
                 window.UpdateLayout();
                 var longOrigin = OriginInWindow(fill, window);
                 var labelOrigin = OriginInWindow(label, window);
+                var statusOrigin = OriginInWindow(status, window);
+                var workingOrigin = OriginInWindow(working, window);
 
                 Assert.Equal(shortOrigin.X, longOrigin.X, 0.5);
                 Assert.Equal(shortOrigin.Y, longOrigin.Y, 0.5);
                 Assert.True(labelOrigin.Y + label.Bounds.Height <= longOrigin.Y + 0.5);
                 Assert.Equal(longOrigin.X, labelOrigin.X, 1);
+                var statusMid = statusOrigin.Y + status.Bounds.Height / 2;
+                var workingMid = workingOrigin.Y + working.Bounds.Height / 2;
+                Assert.True(Math.Abs(statusMid - workingMid) <= 1);
 
                 var frame = window.CaptureRenderedFrame();
                 Assert.NotNull(frame);

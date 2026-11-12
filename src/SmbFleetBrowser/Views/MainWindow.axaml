@@ -304,39 +304,43 @@
             </Grid>
         </Grid>
 
-        <!-- STATUS BAR -->
-        <Border Grid.Row="2" BorderBrush="{DynamicResource Line}" BorderThickness="0,1,0,0"
-                Padding="24,9" Margin="0,14,0,0" Background="{DynamicResource BgLayer}">
+        <!-- STATUS BAR. Height stays fixed so a transfer does not resize the window. -->
+        <Border Name="StatusBar" Grid.Row="2" Height="56" Padding="24,0" Margin="0,10,0,0"
+                BorderBrush="{DynamicResource Line}" BorderThickness="0,1,0,0"
+                Background="{DynamicResource BgLayer}">
             <Grid ColumnDefinitions="*,Auto">
-                <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center"
-                            IsVisible="{Binding ShowReadyStatus}">
-                    <Border Width="6" Height="6" CornerRadius="3" Background="{DynamicResource Success}"
-                            VerticalAlignment="Center" />
-                    <TextBlock Text="Ready" FontSize="12" Foreground="{DynamicResource Text2}"
-                               VerticalAlignment="Center" />
-                    <TextBlock Text="·" FontSize="12" Foreground="{DynamicResource Text3}"
-                               VerticalAlignment="Center" />
-                    <TextBlock Text="DPAPI (current user) · SQLite · TCP 445 · VNC 5900"
-                               FontSize="12" Foreground="{DynamicResource Text3}" VerticalAlignment="Center" />
-                </StackPanel>
-                <StackPanel Spacing="4" HorizontalAlignment="Left" VerticalAlignment="Center"
-                            IsVisible="{Binding IsTransferring}">
-                    <TextBlock Name="TransferLabelText" Text="{Binding TransferLabel}" FontSize="12"
-                               HorizontalAlignment="Left" Foreground="{DynamicResource Text1}"
-                               TextTrimming="CharacterEllipsis" MaxWidth="318" />
-                    <StackPanel Orientation="Horizontal" Spacing="10">
-                        <Border Width="180" Height="8" CornerRadius="4" Background="#E6E6E6"
-                                ClipToBounds="True" VerticalAlignment="Center">
-                            <Border Name="TransferFill" HorizontalAlignment="Left" Height="8" CornerRadius="4"
-                                    Background="#0067C0"
-                                    Width="{Binding TransferPercent, Converter={StaticResource PercentWidth}}" />
-                        </Border>
-                        <TextBlock Text="{Binding TransferDetail}" FontSize="12" Width="128"
-                                   FontFamily="Cascadia Mono, Consolas, monospace"
-                                   Foreground="{DynamicResource Text2}" VerticalAlignment="Center" />
+                <Panel VerticalAlignment="Center">
+                    <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center"
+                                IsVisible="{Binding ShowReadyStatus}">
+                        <Border Width="6" Height="6" CornerRadius="3" Background="{DynamicResource Success}"
+                                VerticalAlignment="Center" />
+                        <TextBlock Text="Ready" FontSize="12" Foreground="{DynamicResource Text2}"
+                                   VerticalAlignment="Center" />
+                        <TextBlock Text="·" FontSize="12" Foreground="{DynamicResource Text3}"
+                                   VerticalAlignment="Center" />
+                        <TextBlock Text="DPAPI (current user) · SQLite · TCP 445 · VNC 5900"
+                                   FontSize="12" Foreground="{DynamicResource Text3}" VerticalAlignment="Center" />
                     </StackPanel>
-                </StackPanel>
-                <Border Grid.Column="1" IsVisible="{Binding IsBusy}"
+                    <StackPanel Spacing="4" HorizontalAlignment="Left" VerticalAlignment="Center"
+                                IsVisible="{Binding IsTransferring}">
+                        <TextBlock Name="TransferLabelText" Text="{Binding TransferLabel}" FontSize="12"
+                                   HorizontalAlignment="Left" Foreground="{DynamicResource Text1}"
+                                   TextTrimming="CharacterEllipsis" MaxWidth="318" />
+                        <StackPanel Orientation="Horizontal" Spacing="10">
+                            <Border Width="180" Height="8" CornerRadius="4" Background="#E6E6E6"
+                                    ClipToBounds="True" VerticalAlignment="Center">
+                                <Border Name="TransferFill" HorizontalAlignment="Left" Height="8" CornerRadius="4"
+                                        Background="#0067C0"
+                                        Width="{Binding TransferPercent, Converter={StaticResource PercentWidth}}" />
+                            </Border>
+                            <TextBlock Text="{Binding TransferDetail}" FontSize="12" Width="128"
+                                       FontFamily="Cascadia Mono, Consolas, monospace"
+                                       Foreground="{DynamicResource Text2}" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </StackPanel>
+                </Panel>
+                <Border Name="WorkingBadge" Grid.Column="1" VerticalAlignment="Center" Margin="16,0,0,0"
+                        IsVisible="{Binding IsBusy}"
                         Background="{DynamicResource AccentTint}" CornerRadius="10" Padding="9,2">
                     <TextBlock Text="Working…" FontSize="11" Foreground="{DynamicResource Accent}" />
                 </Border>
