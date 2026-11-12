@@ -56,7 +56,13 @@ public sealed class HostRepository
     public long Insert(HostUpsert host)
     {
         using var connection = Open();
+        return Insert(connection, host, transaction: null);
+    }
+
+    private long Insert(SqliteConnection connection, HostUpsert host, SqliteTransaction? transaction)
+    {
         using var command = connection.CreateCommand();
+        command.Transaction = transaction;
         command.CommandText =
             """
             INSERT INTO Hosts (IpAddress, Username, PasswordBlob, SharePath, DisplayName, Domain, CreatedAt, VncPort, VncPasswordBlob)
@@ -71,7 +77,13 @@ public sealed class HostRepository
     public void Update(long id, HostUpsert host)
     {
         using var connection = Open();
+        Update(connection, id, host, transaction: null);
+    }
+
+    private void Update(SqliteConnection connection, long id, HostUpsert host, SqliteTransaction? transaction)
+    {
         using var command = connection.CreateCommand();
+        command.Transaction = transaction;
         command.CommandText =
             """
             UPDATE Hosts
@@ -108,28 +120,31 @@ public sealed class HostRepository
     {
         var inserted = 0;
         var updated = 0;
+        using var connection = Open();
+        using var transaction = connection.BeginTransaction();
 
         foreach (var host in hosts)
         {
-            var existing = FindByIp(host.IpAddress.Trim());
+            var existing = FindByIp(connection, host.IpAddress.Trim(), transaction);
             if (existing is null)
             {
-                Insert(host);
+                Insert(connection, host, transaction);
                 inserted++;
                 continue;
             }
 
-            Update(existing.Id, Merge(existing, host));
+            Update(connection, existing.Id, Merge(existing, host), transaction);
             updated++;
         }
 
+        transaction.Commit();
         return new ImportResult(inserted, updated);
     }
 
-    private HostRecord? FindByIp(string ipAddress)
+    private HostRecord? FindByIp(SqliteConnection connection, string ipAddress, SqliteTransaction transaction)
     {
-        using var connection = Open();
         using var command = connection.CreateCommand();
+        command.Transaction = transaction;
         command.CommandText =
             """
             SELECT Id, IpAddress, Username, PasswordBlob, SharePath, DisplayName, Domain, CreatedAt, VncPort, VncPasswordBlob

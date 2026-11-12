@@ -118,4 +118,23 @@ public class HostImportTests : IDisposable
         Assert.Equal(new ImportResult(1, 1), result);
         Assert.Equal(2, repository.GetAll().Count);
     }
+    [Fact]
+    public void Duplicate_ips_within_one_import_update_the_inserted_host()
+    {
+        var repository = new HostRepository(_dbPath, new PlainTextPasswordProtector());
+
+        var result = repository.ImportMany(CsvHostImporter.Parse(
+            """
+            ip,username,password,share_path
+            10.0.9.36,olduser,oldpass,Data
+            10.0.9.36,newuser,newpass,Data\Reports
+            """));
+
+        Assert.Equal(new ImportResult(1, 1), result);
+        var stored = Assert.Single(repository.GetAll());
+        Assert.Equal("newuser", stored.Username);
+        Assert.Equal("newpass", stored.Password);
+        Assert.Equal(@"Data\Reports", stored.SharePath);
+    }
+
 }

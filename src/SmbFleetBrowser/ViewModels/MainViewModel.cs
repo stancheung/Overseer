@@ -1366,6 +1366,7 @@ public partial class MainViewModel : ViewModelBase
 
                             await _smb.UploadDirectoryAsync(path, folder, overwrite: true, progress, ct);
                             uploaded++;
+                            await ReloadDirectoryAsync();
                             continue;
                         }
 
@@ -1392,6 +1393,7 @@ public partial class MainViewModel : ViewModelBase
 
                         await _smb.UploadFileAsync(path, folder, overwrite: true, progress, ct);
                         uploaded++;
+                        await ReloadDirectoryAsync();
                     }
                     catch (OperationCanceledException)
                     {
@@ -1419,7 +1421,7 @@ public partial class MainViewModel : ViewModelBase
             ClearTransfer();
         }
 
-        if (uploaded > 0)
+        if (cancelled)
         {
             await ReloadDirectoryAsync();
         }
