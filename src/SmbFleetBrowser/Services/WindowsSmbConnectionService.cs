@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.ComponentModel;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
@@ -402,12 +403,12 @@ public sealed class WindowsSmbConnectionService : ISmbConnectionService
         var mode = overwrite ? FileMode.Create : FileMode.CreateNew;
         var completedThisFile = false;
         var startedWriting = false;
+        var buffer = ArrayPool<byte>.Shared.Rent(CopyBufferSize);
         try
         {
             await using var input = new FileStream(source, FileMode.Open, FileAccess.Read, FileShare.Read, CopyBufferSize, FileOptions.Asynchronous | FileOptions.SequentialScan);
             await using var output = new FileStream(destination, mode, FileAccess.Write, FileShare.None, CopyBufferSize, FileOptions.Asynchronous);
             startedWriting = true;
-            var buffer = new byte[CopyBufferSize];
             long copied = 0;
             long lastReported = -1;
             while (true)
@@ -433,6 +434,7 @@ public sealed class WindowsSmbConnectionService : ISmbConnectionService
         }
         finally
         {
+            ArrayPool<byte>.Shared.Return(buffer);
             if (startedWriting && !completedThisFile)
             {
                 try
