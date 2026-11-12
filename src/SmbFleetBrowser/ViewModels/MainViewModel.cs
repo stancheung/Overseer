@@ -18,6 +18,9 @@ public partial class MainViewModel : ViewModelBase
     private string? _pendingNavigationUnc;
     private CancellationTokenSource? _busyCts;
 
+    internal Task ConnectTask { get; private set; } = Task.CompletedTask;
+    private int _transferGeneration;
+
     [ObservableProperty]
     private bool _useExternalVncViewer = ViewerSettings.Load().UseExternalVncViewer;
 
@@ -57,6 +60,22 @@ public partial class MainViewModel : ViewModelBase
     [ObservableProperty]
     private bool _isBusy;
 
+    [ObservableProperty]
+    private bool _isTransferring;
+
+    [ObservableProperty]
+    private string _transferLabel = string.Empty;
+
+    [ObservableProperty]
+    private double _transferPercent;
+
+    [ObservableProperty]
+    private string _transferDetail = string.Empty;
+
+    public bool ShowReadyStatus => !IsTransferring;
+
+    partial void OnIsTransferringChanged(bool value) => OnPropertyChanged(nameof(ShowReadyStatus));
+
     public int TotalHosts => Hosts.Count;
     public int OnlineCount => Hosts.Count(h => h.Reachability is HostReachability.Online or HostReachability.Connected);
     public int ConnectedCount => Hosts.Count(h => h.Reachability == HostReachability.Connected);
@@ -92,7 +111,7 @@ public partial class MainViewModel : ViewModelBase
     {
         if (value is not null)
         {
-            _ = ConnectToHostAsync(value);
+            ConnectTask = ConnectToHostAsync(value);
         }
     }
 
@@ -526,6 +545,7 @@ public partial class MainViewModel : ViewModelBase
 
         var downloaded = 0;
         var failures = new List<string>();
+        var progress = BeginTransfer("Downloading");
         try
         {
             await RunBusyAsync(async ct =>
@@ -536,14 +556,18 @@ public partial class MainViewModel : ViewModelBase
                     {
                         if (entry.IsDirectory)
                         {
-                            await _smb.DownloadDirectoryAsync(entry.FullPath, destinationRoot, overwrite: true, ct);
+                            await _smb.DownloadDirectoryAsync(entry.FullPath, destinationRoot, overwrite: true, progress, ct);
                         }
                         else
                         {
-                            await _smb.DownloadFileAsync(entry.FullPath, destinationRoot, overwrite: true, ct);
+                            await _smb.DownloadFileAsync(entry.FullPath, destinationRoot, overwrite: true, progress, ct);
                         }
 
                         downloaded++;
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        throw;
                     }
                     catch (Exception ex)
                     {
@@ -552,10 +576,19 @@ public partial class MainViewModel : ViewModelBase
                 }
             });
         }
+        catch (OperationCanceledException)
+        {
+            StatusMessage = "Download cancelled.";
+            return;
+        }
         catch (Exception ex)
         {
             StatusMessage = $"Download failed: {ex.Message}";
             return;
+        }
+        finally
+        {
+            ClearTransfer();
         }
 
         if (targets.Count == 1 && downloaded == 1 && failures.Count == 0)
@@ -688,13 +721,22 @@ public partial class MainViewModel : ViewModelBase
                 }
             }
 
-            await RunBusyAsync(ct => _smb.UploadDirectoryAsync(path, folder, overwrite: true, ct));
+            var progress = BeginTransfer("Uploading");
+            await RunBusyAsync(ct => _smb.UploadDirectoryAsync(path, folder, overwrite: true, progress, ct));
             await ReloadDirectoryAsync();
             StatusMessage = $"Uploaded folder \"{folderName}\".";
+        }
+        catch (OperationCanceledException)
+        {
+            StatusMessage = "Folder upload cancelled.";
         }
         catch (Exception ex)
         {
             StatusMessage = $"Folder upload failed: {ex.Message}";
+        }
+        finally
+        {
+            ClearTransfer();
         }
     }
 
@@ -1094,12 +1136,79 @@ public partial class MainViewModel : ViewModelBase
 
             var message = ex.Message;
             StatusMessage = message;
-            hostItem.Reachability = message.Contains("password", StringComparison.OrdinalIgnoreCase)
-                                    || message.Contains("logon", StringComparison.OrdinalIgnoreCase)
-                                    || message.Contains("Access denied", StringComparison.OrdinalIgnoreCase)
-                ? HostReachability.AuthFailed
-                : HostReachability.Error;
+            hostItem.Reachability = ClassifyConnectFailure(message);
         }
+    }
+
+    private static HostReachability ClassifyConnectFailure(string message)
+    {
+        if (message.Contains("password", StringComparison.OrdinalIgnoreCase)
+            || message.Contains("logon", StringComparison.OrdinalIgnoreCase)
+            || message.Contains("Access denied", StringComparison.OrdinalIgnoreCase))
+        {
+            return HostReachability.AuthFailed;
+        }
+
+        if (message.Contains("is down", StringComparison.OrdinalIgnoreCase)
+            || message.Contains("may be down", StringComparison.OrdinalIgnoreCase))
+        {
+            return HostReachability.Offline;
+        }
+
+        return HostReachability.Error;
+    }
+
+    private IProgress<TransferProgress> BeginTransfer(string verb)
+    {
+        var generation = ++_transferGeneration;
+        return new Progress<TransferProgress>(progress =>
+        {
+            if (generation != _transferGeneration)
+            {
+                return;
+            }
+
+            ApplyTransferProgress(verb, progress);
+        });
+    }
+
+    private void ApplyTransferProgress(string verb, TransferProgress progress)
+    {
+        IsTransferring = true;
+        TransferLabel = $"{verb} {progress.Name}";
+        TransferPercent = progress.Percent;
+        TransferDetail = progress.TotalBytes <= 0
+            ? FormatBytes(progress.BytesTransferred)
+            : $"{FormatBytes(progress.BytesTransferred)} / {FormatBytes(progress.TotalBytes)}";
+    }
+
+    private void ClearTransfer()
+    {
+        _transferGeneration++;
+        IsTransferring = false;
+        TransferLabel = string.Empty;
+        TransferDetail = string.Empty;
+        TransferPercent = 0;
+    }
+
+    private static string FormatBytes(long bytes)
+    {
+        if (bytes < 1024)
+        {
+            return $"{bytes} B";
+        }
+
+        if (bytes < 1024 * 1024)
+        {
+            return $"{bytes / 1024d:0.#} KB";
+        }
+
+        if (bytes < 1024L * 1024 * 1024)
+        {
+            return $"{bytes / (1024d * 1024):0.#} MB";
+        }
+
+        return $"{bytes / (1024d * 1024 * 1024):0.##} GB";
     }
 
     private async Task ReloadDirectoryAsync(CancellationToken cancellationToken = default)
@@ -1203,6 +1312,7 @@ public partial class MainViewModel : ViewModelBase
         var uploaded = 0;
         var skipped = 0;
         var failures = new List<string>();
+        var progress = BeginTransfer("Uploading");
 
         try
         {
@@ -1236,7 +1346,7 @@ public partial class MainViewModel : ViewModelBase
                                 }
                             }
 
-                            await _smb.UploadDirectoryAsync(path, folder, overwrite: true, ct);
+                            await _smb.UploadDirectoryAsync(path, folder, overwrite: true, progress, ct);
                             uploaded++;
                             continue;
                         }
@@ -1262,8 +1372,12 @@ public partial class MainViewModel : ViewModelBase
                             }
                         }
 
-                        await _smb.UploadFileAsync(path, folder, overwrite: true, ct);
+                        await _smb.UploadFileAsync(path, folder, overwrite: true, progress, ct);
                         uploaded++;
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        throw;
                     }
                     catch (Exception ex)
                     {
@@ -1272,10 +1386,19 @@ public partial class MainViewModel : ViewModelBase
                 }
             });
         }
+        catch (OperationCanceledException)
+        {
+            StatusMessage = "Upload cancelled.";
+            return;
+        }
         catch (Exception ex)
         {
             StatusMessage = $"Upload failed: {ex.Message}";
             return;
+        }
+        finally
+        {
+            ClearTransfer();
         }
 
         if (uploaded > 0)

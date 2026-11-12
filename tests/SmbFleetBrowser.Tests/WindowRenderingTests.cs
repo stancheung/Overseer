@@ -3,6 +3,8 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Media.Imaging;
+using Microsoft.Data.Sqlite;
+using SmbFleetBrowser.Data;
 using SmbFleetBrowser.Models;
 using SmbFleetBrowser.Services;
 using SmbFleetBrowser.Tests.Support;
@@ -100,6 +102,53 @@ public class WindowRenderingTests
 
             window.Close();
             return true;
+        }, CancellationToken.None);
+
+    [Fact]
+    public Task Transfer_progress_is_visible_in_the_status_bar() =>
+        Session.Dispatch(() =>
+        {
+            var dbPath = Path.Combine(Path.GetTempPath(), "smbfleet-progress-" + Guid.NewGuid().ToString("N") + ".db");
+            try
+            {
+                var repository = new HostRepository(dbPath, new PlainTextPasswordProtector());
+                var viewModel = new MainViewModel(repository, new UnsupportedSmbConnectionService())
+                {
+                    IsTransferring = true,
+                    TransferLabel = "Uploading q1.xlsx",
+                    TransferPercent = 42,
+                    TransferDetail = "4 MB / 10 MB"
+                };
+
+                var window = new MainWindow { DataContext = viewModel, Width = 1240, Height = 800 };
+                window.Show();
+
+                var fill = window.FindControl<Border>("TransferFill");
+                Assert.NotNull(fill);
+                Assert.True(fill.IsEffectivelyVisible);
+                Assert.Equal(75.6, fill.Width, 0.1);
+                Assert.NotNull(fill.Background);
+
+                var frame = window.CaptureRenderedFrame();
+                Assert.NotNull(frame);
+                frame!.Dispose();
+                window.Close();
+                return true;
+            }
+            finally
+            {
+                SqliteConnection.ClearAllPools();
+                try
+                {
+                    if (File.Exists(dbPath))
+                    {
+                        File.Delete(dbPath);
+                    }
+                }
+                catch (IOException)
+                {
+                }
+            }
         }, CancellationToken.None);
 
     [Fact]

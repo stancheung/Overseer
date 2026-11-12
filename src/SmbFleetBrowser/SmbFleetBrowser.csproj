@@ -11,6 +11,7 @@
 
   <ItemGroup>
     <AvaloniaResource Include="Assets\**" />
+    <InternalsVisibleTo Include="SmbFleetBrowser.Tests" />
   </ItemGroup>
 
   <ItemGroup>
