@@ -124,10 +124,23 @@ public class WindowRenderingTests
                 window.Show();
 
                 var fill = window.FindControl<Border>("TransferFill");
+                var label = window.FindControl<TextBlock>("TransferLabelText");
                 Assert.NotNull(fill);
+                Assert.NotNull(label);
                 Assert.True(fill.IsEffectivelyVisible);
                 Assert.Equal(75.6, fill.Width, 0.1);
                 Assert.NotNull(fill.Background);
+
+                var shortOrigin = OriginInWindow(fill, window);
+                viewModel.TransferLabel = "Uploading configuration-backup-from-the-file-server-that-is-quite-long.xlsx";
+                window.UpdateLayout();
+                var longOrigin = OriginInWindow(fill, window);
+                var labelOrigin = OriginInWindow(label, window);
+
+                Assert.Equal(shortOrigin.X, longOrigin.X, 0.5);
+                Assert.Equal(shortOrigin.Y, longOrigin.Y, 0.5);
+                Assert.True(labelOrigin.Y + label.Bounds.Height <= longOrigin.Y + 0.5);
+                Assert.Equal(longOrigin.X, labelOrigin.X, 1);
 
                 var frame = window.CaptureRenderedFrame();
                 Assert.NotNull(frame);
@@ -179,6 +192,13 @@ public class WindowRenderingTests
             window.Close();
             return true;
         }, CancellationToken.None);
+
+    private static Point OriginInWindow(Visual control, Visual window)
+    {
+        var point = control.TranslatePoint(new Point(0, 0), window);
+        Assert.NotNull(point);
+        return point!.Value;
+    }
 
     private sealed class StubTextService : ISmbConnectionService
     {

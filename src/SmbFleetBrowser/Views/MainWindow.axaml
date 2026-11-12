@@ -319,19 +319,22 @@
                     <TextBlock Text="DPAPI (current user) · SQLite · TCP 445 · VNC 5900"
                                FontSize="12" Foreground="{DynamicResource Text3}" VerticalAlignment="Center" />
                 </StackPanel>
-                <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center"
+                <StackPanel Spacing="4" HorizontalAlignment="Left" VerticalAlignment="Center"
                             IsVisible="{Binding IsTransferring}">
-                    <TextBlock Text="{Binding TransferLabel}" FontSize="12" Foreground="{DynamicResource Text1}"
-                               VerticalAlignment="Center" TextTrimming="CharacterEllipsis" MaxWidth="280" />
-                    <Border Width="180" Height="8" CornerRadius="4" Background="#E6E6E6"
-                            ClipToBounds="True" VerticalAlignment="Center">
-                        <Border Name="TransferFill" HorizontalAlignment="Left" Height="8" CornerRadius="4"
-                                Background="#0067C0"
-                                Width="{Binding TransferPercent, Converter={StaticResource PercentWidth}}" />
-                    </Border>
-                    <TextBlock Text="{Binding TransferDetail}" FontSize="12"
-                               FontFamily="Cascadia Mono, Consolas, monospace"
-                               Foreground="{DynamicResource Text2}" VerticalAlignment="Center" />
+                    <TextBlock Name="TransferLabelText" Text="{Binding TransferLabel}" FontSize="12"
+                               HorizontalAlignment="Left" Foreground="{DynamicResource Text1}"
+                               TextTrimming="CharacterEllipsis" MaxWidth="318" />
+                    <StackPanel Orientation="Horizontal" Spacing="10">
+                        <Border Width="180" Height="8" CornerRadius="4" Background="#E6E6E6"
+                                ClipToBounds="True" VerticalAlignment="Center">
+                            <Border Name="TransferFill" HorizontalAlignment="Left" Height="8" CornerRadius="4"
+                                    Background="#0067C0"
+                                    Width="{Binding TransferPercent, Converter={StaticResource PercentWidth}}" />
+                        </Border>
+                        <TextBlock Text="{Binding TransferDetail}" FontSize="12" Width="128"
+                                   FontFamily="Cascadia Mono, Consolas, monospace"
+                                   Foreground="{DynamicResource Text2}" VerticalAlignment="Center" />
+                    </StackPanel>
                 </StackPanel>
                 <Border Grid.Column="1" IsVisible="{Binding IsBusy}"
                         Background="{DynamicResource AccentTint}" CornerRadius="10" Padding="9,2">
