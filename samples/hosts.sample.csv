@@ -1,4 +1,4 @@
-ip,username,password,share_path,display_name,domain,vnc_port,vnc_password
-192.168.10.11,fleet_user,ExamplePass-NotReal-01,Data,WS-PC-011,CORP,5900,ExampleVncPass-NotReal
-192.168.10.12,fleet_user,ExamplePass-NotReal-02,Data\Reports,WS-PC-012,CORP,5900,ExampleVncPass-NotReal
-192.168.10.50,admin_svc,ExamplePass-NotReal-03,Shared,FILE-SERVER,CORP,5901,ExampleVncPass-NotReal
+ip,username,password,share_path,display_name,domain,vnc_port,vnc_password,ssh_port,ssh_username,ssh_password,sftp_home_path
+192.168.10.11,fleet_user,ExamplePass-NotReal-01,Data,WS-PC-011,CORP,5900,ExampleVncPass-NotReal,22,,,/home/fleet_user
+192.168.10.12,fleet_user,ExamplePass-NotReal-02,Data\Reports,WS-PC-012,CORP,5900,ExampleVncPass-NotReal,22,fleet_user,ExampleSshPass-NotReal,/var/data
+192.168.10.50,admin_svc,ExamplePass-NotReal-03,Shared,FILE-SERVER,CORP,5901,ExampleVncPass-NotReal,22,,,

@@ -22,7 +22,8 @@ public sealed class HostRepository
         using var command = connection.CreateCommand();
         command.CommandText =
             """
-            SELECT Id, IpAddress, Username, PasswordBlob, SharePath, DisplayName, Domain, CreatedAt, VncPort, VncPasswordBlob
+            SELECT Id, IpAddress, Username, PasswordBlob, SharePath, DisplayName, Domain, CreatedAt,
+                   VncPort, VncPasswordBlob, SshPort, SshUsername, SshPasswordBlob, SftpHomePath
             FROM Hosts
             ORDER BY IpAddress;
             """;
@@ -43,7 +44,8 @@ public sealed class HostRepository
         using var command = connection.CreateCommand();
         command.CommandText =
             """
-            SELECT Id, IpAddress, Username, PasswordBlob, SharePath, DisplayName, Domain, CreatedAt, VncPort, VncPasswordBlob
+            SELECT Id, IpAddress, Username, PasswordBlob, SharePath, DisplayName, Domain, CreatedAt,
+                   VncPort, VncPasswordBlob, SshPort, SshUsername, SshPasswordBlob, SftpHomePath
             FROM Hosts
             WHERE Id = $id;
             """;
@@ -65,8 +67,12 @@ public sealed class HostRepository
         command.Transaction = transaction;
         command.CommandText =
             """
-            INSERT INTO Hosts (IpAddress, Username, PasswordBlob, SharePath, DisplayName, Domain, CreatedAt, VncPort, VncPasswordBlob)
-            VALUES ($ip, $user, $pass, $share, $display, $domain, $created, $vncport, $vncpass);
+            INSERT INTO Hosts (
+                IpAddress, Username, PasswordBlob, SharePath, DisplayName, Domain, CreatedAt,
+                VncPort, VncPasswordBlob, SshPort, SshUsername, SshPasswordBlob, SftpHomePath)
+            VALUES (
+                $ip, $user, $pass, $share, $display, $domain, $created,
+                $vncport, $vncpass, $sshport, $sshuser, $sshpass, $sftphome);
             SELECT last_insert_rowid();
             """;
         BindUpsert(command, host);
@@ -94,7 +100,11 @@ public sealed class HostRepository
                 DisplayName = $display,
                 Domain = $domain,
                 VncPort = $vncport,
-                VncPasswordBlob = $vncpass
+                VncPasswordBlob = $vncpass,
+                SshPort = $sshport,
+                SshUsername = $sshuser,
+                SshPasswordBlob = $sshpass,
+                SftpHomePath = $sftphome
             WHERE Id = $id;
             """;
         command.Parameters.AddWithValue("$id", id);
@@ -113,7 +123,7 @@ public sealed class HostRepository
 
     /// <summary>
     /// Imports hosts, refreshing the row that already uses the same IP instead of adding a duplicate.
-    /// Values the CSV leaves out keep what is stored, so a re-import can add a VNC password without
+    /// Values the CSV leaves out keep what is stored, so a re-import can add SSH settings without
     /// wiping hand-edited display names, domains or the existing credentials.
     /// </summary>
     public ImportResult ImportMany(IEnumerable<HostUpsert> hosts)
@@ -147,7 +157,8 @@ public sealed class HostRepository
         command.Transaction = transaction;
         command.CommandText =
             """
-            SELECT Id, IpAddress, Username, PasswordBlob, SharePath, DisplayName, Domain, CreatedAt, VncPort, VncPasswordBlob
+            SELECT Id, IpAddress, Username, PasswordBlob, SharePath, DisplayName, Domain, CreatedAt,
+                   VncPort, VncPasswordBlob, SshPort, SshUsername, SshPasswordBlob, SftpHomePath
             FROM Hosts
             WHERE IpAddress = $ip
             ORDER BY Id
@@ -168,7 +179,11 @@ public sealed class HostRepository
         DisplayName = incoming.DisplayName ?? existing.DisplayName,
         Domain = incoming.Domain ?? existing.Domain,
         VncPort = incoming.VncPort ?? existing.VncPort,
-        VncPassword = string.IsNullOrWhiteSpace(incoming.VncPassword) ? existing.VncPassword : incoming.VncPassword
+        VncPassword = string.IsNullOrWhiteSpace(incoming.VncPassword) ? existing.VncPassword : incoming.VncPassword,
+        SshPort = incoming.SshPort ?? existing.SshPort,
+        SshUsername = incoming.SshUsername ?? existing.SshUsername,
+        SshPassword = string.IsNullOrEmpty(incoming.SshPassword) ? existing.SshPassword : incoming.SshPassword,
+        SftpHomePath = incoming.SftpHomePath ?? existing.SftpHomePath
     };
 
     private void EnsureSchema()
@@ -187,15 +202,23 @@ public sealed class HostRepository
                 Domain TEXT,
                 CreatedAt TEXT NOT NULL,
                 VncPort INTEGER,
-                VncPasswordBlob BLOB
+                VncPasswordBlob BLOB,
+                SshPort INTEGER,
+                SshUsername TEXT,
+                SshPasswordBlob BLOB,
+                SftpHomePath TEXT
             );
             CREATE INDEX IF NOT EXISTS IX_Hosts_IpAddress ON Hosts(IpAddress);
             """;
         command.ExecuteNonQuery();
 
-        // Databases created before remote desktop support get the VNC columns added in place.
+        // Databases created by older builds get new columns added in place.
         EnsureColumn(connection, "VncPort", "INTEGER");
         EnsureColumn(connection, "VncPasswordBlob", "BLOB");
+        EnsureColumn(connection, "SshPort", "INTEGER");
+        EnsureColumn(connection, "SshUsername", "TEXT");
+        EnsureColumn(connection, "SshPasswordBlob", "BLOB");
+        EnsureColumn(connection, "SftpHomePath", "TEXT");
     }
 
     private static void EnsureColumn(SqliteConnection connection, string columnName, string columnType)
@@ -240,7 +263,11 @@ public sealed class HostRepository
             Domain = reader.IsDBNull(6) ? null : reader.GetString(6),
             CreatedAt = DateTimeOffset.Parse(reader.GetString(7), null, System.Globalization.DateTimeStyles.RoundtripKind),
             VncPort = reader.IsDBNull(8) ? null : reader.GetInt32(8),
-            VncPassword = reader.IsDBNull(9) ? null : _passwordProtector.Unprotect((byte[])reader.GetValue(9))
+            VncPassword = reader.IsDBNull(9) ? null : _passwordProtector.Unprotect((byte[])reader.GetValue(9)),
+            SshPort = reader.IsDBNull(10) ? null : reader.GetInt32(10),
+            SshUsername = reader.IsDBNull(11) ? null : reader.GetString(11),
+            SshPassword = reader.IsDBNull(12) ? null : _passwordProtector.Unprotect((byte[])reader.GetValue(12)),
+            SftpHomePath = reader.IsDBNull(13) ? null : reader.GetString(13)
         };
     }
 
@@ -258,5 +285,17 @@ public sealed class HostRepository
             string.IsNullOrWhiteSpace(host.VncPassword)
                 ? DBNull.Value
                 : _passwordProtector.Protect(host.VncPassword));
+        command.Parameters.AddWithValue("$sshport", (object?)host.SshPort ?? DBNull.Value);
+        command.Parameters.AddWithValue(
+            "$sshuser",
+            string.IsNullOrWhiteSpace(host.SshUsername) ? DBNull.Value : host.SshUsername.Trim());
+        command.Parameters.AddWithValue(
+            "$sshpass",
+            string.IsNullOrEmpty(host.SshPassword)
+                ? DBNull.Value
+                : _passwordProtector.Protect(host.SshPassword));
+        command.Parameters.AddWithValue(
+            "$sftphome",
+            string.IsNullOrWhiteSpace(host.SftpHomePath) ? DBNull.Value : host.SftpHomePath.Trim());
     }
 }

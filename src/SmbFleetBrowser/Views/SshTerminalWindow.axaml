@@ -1,0 +1,60 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:SmbFleetBrowser.ViewModels"
+        xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+        xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+        mc:Ignorable="d"
+        d:DesignWidth="960"
+        d:DesignHeight="640"
+        x:Class="SmbFleetBrowser.Views.SshTerminalWindow"
+        x:DataType="vm:SshTerminalViewModel"
+        Icon="/Assets/avalonia-logo.ico"
+        Title="{Binding HostLabel}"
+        Width="960"
+        Height="640"
+        MinWidth="640"
+        MinHeight="420"
+        Background="#121417">
+
+    <Grid RowDefinitions="Auto,*,Auto">
+        <Border Grid.Row="0" Background="#1B1F24" BorderBrush="#2A3038" BorderThickness="0,0,0,1"
+                Padding="14,10">
+            <Grid ColumnDefinitions="*,Auto">
+                <StackPanel Spacing="2" VerticalAlignment="Center">
+                    <TextBlock Text="{Binding HostLabel}" FontSize="14" FontWeight="SemiBold"
+                               Foreground="#E8ECF1" TextTrimming="CharacterEllipsis" />
+                    <TextBlock Text="{Binding StatusMessage}" FontSize="12" Foreground="#9AA3AD"
+                               TextTrimming="CharacterEllipsis" />
+                </StackPanel>
+                <Button Grid.Column="1" Content="Disconnect" Command="{Binding DisconnectCommand}"
+                        IsEnabled="{Binding IsConnected}" MinHeight="30" Padding="12,4"
+                        VerticalAlignment="Center" />
+            </Grid>
+        </Border>
+
+        <Border Grid.Row="1" Background="#0E1013" Margin="10" CornerRadius="6"
+                BorderBrush="#2A3038" BorderThickness="1">
+            <ScrollViewer Name="OutputScroller" HorizontalScrollBarVisibility="Auto"
+                          VerticalScrollBarVisibility="Auto">
+                <TextBox Name="OutputBox"
+                         Text="{Binding OutputText}"
+                         AcceptsReturn="True"
+                         IsReadOnly="True"
+                         BorderThickness="0"
+                         Background="Transparent"
+                         Foreground="#D7DEE7"
+                         CaretBrush="#D7DEE7"
+                         FontFamily="Cascadia Mono, Consolas, monospace"
+                         FontSize="13"
+                         TextWrapping="NoWrap"
+                         Padding="12,10" />
+            </ScrollViewer>
+        </Border>
+
+        <Border Grid.Row="2" Background="#1B1F24" BorderBrush="#2A3038" BorderThickness="0,1,0,0"
+                Padding="14,8">
+            <TextBlock Text="Click the terminal area and type. Enter sends a newline. Ctrl+C / Ctrl+D are forwarded."
+                       FontSize="11" Foreground="#8B949E" TextWrapping="Wrap" />
+        </Border>
+    </Grid>
+</Window>

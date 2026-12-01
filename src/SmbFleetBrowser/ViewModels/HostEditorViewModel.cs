@@ -29,6 +29,18 @@ public partial class HostEditorViewModel : ViewModelBase
     private string? _vncPassword;
 
     [ObservableProperty]
+    private string _sshPort = "22";
+
+    [ObservableProperty]
+    private string? _sshUsername;
+
+    [ObservableProperty]
+    private string? _sshPassword;
+
+    [ObservableProperty]
+    private string? _sftpHomePath;
+
+    [ObservableProperty]
     private string? _validationMessage;
 
     public bool IsEdit { get; init; }
@@ -72,6 +84,13 @@ public partial class HostEditorViewModel : ViewModelBase
             return false;
         }
 
+        if (!string.IsNullOrWhiteSpace(SshPort) && ParseSshPort() is null)
+        {
+            error = "SSH port must be a whole number between 1 and 65535 (leave it empty for 22).";
+            ValidationMessage = error;
+            return false;
+        }
+
         error = null;
         ValidationMessage = null;
         return true;
@@ -86,5 +105,16 @@ public partial class HostEditorViewModel : ViewModelBase
         }
 
         return int.TryParse(VncPort.Trim(), out var port) && port is > 0 and <= 65535 ? port : null;
+    }
+
+    /// <summary>Null means "use the default port"; an unparsable value is rejected by <see cref="TryValidate"/>.</summary>
+    public int? ParseSshPort()
+    {
+        if (string.IsNullOrWhiteSpace(SshPort))
+        {
+            return null;
+        }
+
+        return int.TryParse(SshPort.Trim(), out var port) && port is > 0 and <= 65535 ? port : null;
     }
 }

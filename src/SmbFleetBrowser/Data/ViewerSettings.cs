@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using SmbFleetBrowser.Models;
 
 namespace SmbFleetBrowser.Data;
 
@@ -10,6 +11,9 @@ public sealed class ViewerSettings
 
     /// <summary>When true, the built-in VNC viewer reinstalls system-shortcut capture on connect while its window is foreground.</summary>
     public bool SendSystemShortcuts { get; set; }
+
+    /// <summary>Preferred file browser protocol (SMB or SFTP).</summary>
+    public BrowseProtocol FileProtocol { get; set; } = BrowseProtocol.Smb;
 
     public static ViewerSettings Load() => Load(GetPath());
 

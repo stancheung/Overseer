@@ -12,6 +12,7 @@ public partial class MainViewModel : ViewModelBase
 {
     private readonly HostRepository _repository;
     private readonly ISmbConnectionService _smb;
+    private readonly ISftpConnectionService _sftp;
     private HostRecord? _connectedHost;
     private string? _currentDirectoryUnc;
     private string? _configuredShareRoot;
@@ -24,12 +25,61 @@ public partial class MainViewModel : ViewModelBase
     [ObservableProperty]
     private bool _useExternalVncViewer = ViewerSettings.Load().UseExternalVncViewer;
 
-    partial void OnUseExternalVncViewerChanged(bool value) => new ViewerSettings { UseExternalVncViewer = value }.Save();
+    [ObservableProperty]
+    private BrowseProtocol _fileProtocol = ViewerSettings.Load().FileProtocol;
 
-    public MainViewModel(HostRepository repository, ISmbConnectionService smb)
+    partial void OnUseExternalVncViewerChanged(bool value) => PersistViewerSettings();
+
+    partial void OnFileProtocolChanged(BrowseProtocol value)
+    {
+        PersistViewerSettings();
+        OnPropertyChanged(nameof(IsSmbProtocol));
+        OnPropertyChanged(nameof(IsSftpProtocol));
+        OnPropertyChanged(nameof(AddressPlaceholder));
+        OnPropertyChanged(nameof(ProtocolStatusLabel));
+        RaiseBrowseState();
+        _ = SwitchProtocolAsync();
+    }
+
+    public bool IsSmbProtocol
+    {
+        get => FileProtocol == BrowseProtocol.Smb;
+        set
+        {
+            if (value)
+            {
+                FileProtocol = BrowseProtocol.Smb;
+            }
+        }
+    }
+
+    public bool IsSftpProtocol
+    {
+        get => FileProtocol == BrowseProtocol.Sftp;
+        set
+        {
+            if (value)
+            {
+                FileProtocol = BrowseProtocol.Sftp;
+            }
+        }
+    }
+
+    public string AddressPlaceholder => FileProtocol == BrowseProtocol.Sftp
+        ? "/home/user/folder"
+        : "\\\\server\\share\\folder";
+
+    public string ProtocolStatusLabel => FileProtocol == BrowseProtocol.Sftp
+        ? "DPAPI (current user) · SQLite · SSH/SFTP · VNC"
+        : "DPAPI (current user) · SQLite · TCP 445 · VNC 5900";
+
+    private IRemoteFileSession ActiveFiles => FileProtocol == BrowseProtocol.Sftp ? _sftp : _smb;
+
+    public MainViewModel(HostRepository repository, ISmbConnectionService smb, ISftpConnectionService sftp)
     {
         _repository = repository;
         _smb = smb;
+        _sftp = sftp;
         Files.CollectionChanged += (_, _) =>
         {
             OnPropertyChanged(nameof(IsEmpty));
@@ -37,6 +87,16 @@ public partial class MainViewModel : ViewModelBase
         };
         Hosts.CollectionChanged += (_, _) => RaiseFleetStats();
         LoadHosts();
+    }
+
+    private void PersistViewerSettings()
+    {
+        new ViewerSettings
+        {
+            UseExternalVncViewer = UseExternalVncViewer,
+            FileProtocol = FileProtocol,
+            SendSystemShortcuts = ViewerSettings.Load().SendSystemShortcuts
+        }.Save();
     }
 
     public ObservableCollection<HostListItemViewModel> Hosts { get; } = [];
@@ -103,19 +163,25 @@ public partial class MainViewModel : ViewModelBase
         }
     }
 
-    public bool IsConnectedToHost => _connectedHost is not null && _smb.IsConnected;
-    public bool IsShareListView => _currentDirectoryUnc is not null && UncPathBuilder.IsServerUnc(_currentDirectoryUnc);
+    public bool IsConnectedToHost => _connectedHost is not null && ActiveFiles.IsConnected;
+    public bool IsShareListView =>
+        FileProtocol == BrowseProtocol.Smb
+        && _currentDirectoryUnc is not null
+        && UncPathBuilder.IsServerUnc(_currentDirectoryUnc);
     public bool CanTransferFiles => IsConnectedToHost && _currentDirectoryUnc is not null && !IsShareListView;
     public bool CanDownload => CanTransferFiles && ResolveSelectedFiles().Any(entry => !entry.IsShare);
+    public bool CanOpenInExplorer => FileProtocol == BrowseProtocol.Smb && _currentDirectoryUnc is not null;
 
     public event Func<HostEditorViewModel, Task<bool>>? RequestHostEditor;
     public event Func<Task<string?>>? RequestCsvFile;
+    public event Func<Task<string?>>? RequestExportCsvPath;
     public event Func<Task<IReadOnlyList<string>?>>? RequestUploadFiles;
     public event Func<Task<string?>>? RequestUploadFolder;
     public event Func<Task<string?>>? RequestDownloadFolder;
     public event Func<string, string, Task<bool>>? RequestConfirm;
     public event Func<FileEditorViewModel, Task<bool>>? RequestFileEditor;
     public event Func<HostRecord, Task>? RequestVncViewer;
+    public event Func<HostRecord, Task>? RequestSshTerminal;
     public event Action? RequestClearHostSelection;
     public event Action? RequestClearFileSelection;
 
@@ -212,6 +278,7 @@ public partial class MainViewModel : ViewModelBase
             await RunBusyAsync(async ct =>
             {
                 await _smb.DisconnectAsync(ct);
+                await _sftp.DisconnectAsync(ct);
                 _connectedHost = null;
                 _currentDirectoryUnc = null;
                 _configuredShareRoot = null;
@@ -219,6 +286,7 @@ public partial class MainViewModel : ViewModelBase
                 ClearFileSelection();
                 AddressBar = string.Empty;
                 ResetHostConnectionStates();
+                RaiseBrowseState();
                 StatusMessage = "Disconnected.";
             });
         }
@@ -276,7 +344,11 @@ public partial class MainViewModel : ViewModelBase
             DisplayName = record.DisplayName,
             Domain = record.Domain,
             VncPort = record.VncPort?.ToString() ?? string.Empty,
-            VncPassword = record.VncPassword ?? string.Empty
+            VncPassword = record.VncPassword ?? string.Empty,
+            SshPort = record.SshPort?.ToString() ?? string.Empty,
+            SshUsername = record.SshUsername ?? string.Empty,
+            SshPassword = record.SshPassword ?? string.Empty,
+            SftpHomePath = record.SftpHomePath ?? string.Empty
         };
 
         if (RequestHostEditor is null || !await RequestHostEditor(editor))
@@ -403,6 +475,59 @@ public partial class MainViewModel : ViewModelBase
     }
 
     [RelayCommand]
+    private async Task ExportHostsCsvAsync()
+    {
+        if (RequestExportCsvPath is null)
+        {
+            StatusMessage = "CSV export is not available.";
+            return;
+        }
+
+        var path = await RequestExportCsvPath();
+        if (string.IsNullOrWhiteSpace(path))
+        {
+            return;
+        }
+
+        try
+        {
+            var csv = CsvHostExporter.Export(_repository.GetAll());
+            await File.WriteAllTextAsync(path, csv);
+            StatusMessage = $"Exported {Hosts.Count} host(s) to CSV.";
+        }
+        catch (Exception ex)
+        {
+            StatusMessage = $"CSV export failed: {ex.Message}";
+        }
+    }
+
+    [RelayCommand]
+    private async Task ExportCsvTemplateAsync()
+    {
+        if (RequestExportCsvPath is null)
+        {
+            StatusMessage = "CSV export is not available.";
+            return;
+        }
+
+        var path = await RequestExportCsvPath();
+        if (string.IsNullOrWhiteSpace(path))
+        {
+            return;
+        }
+
+        try
+        {
+            await File.WriteAllTextAsync(path, CsvHostExporter.BuildTemplate());
+            StatusMessage = "Exported CSV template.";
+        }
+        catch (Exception ex)
+        {
+            StatusMessage = $"Template export failed: {ex.Message}";
+        }
+    }
+
+    [RelayCommand]
     private async Task OpenSelectedEntryAsync()
     {
         if (SelectedFile is not { IsDirectory: true })
@@ -418,6 +543,19 @@ public partial class MainViewModel : ViewModelBase
     {
         if (_connectedHost is null || _currentDirectoryUnc is null)
         {
+            return;
+        }
+
+        if (FileProtocol == BrowseProtocol.Sftp)
+        {
+            var parent = SftpPathBuilder.GetParent(_currentDirectoryUnc);
+            if (SftpPathBuilder.PathsEqual(parent, _currentDirectoryUnc))
+            {
+                return;
+            }
+
+            _currentDirectoryUnc = parent;
+            await ReloadDirectoryAsync();
             return;
         }
 
@@ -440,13 +578,13 @@ public partial class MainViewModel : ViewModelBase
             return;
         }
 
-        var parent = UncPathBuilder.GetParentUnc(_currentDirectoryUnc);
-        if (string.IsNullOrEmpty(parent))
+        var parentUnc = UncPathBuilder.GetParentUnc(_currentDirectoryUnc);
+        if (string.IsNullOrEmpty(parentUnc))
         {
             return;
         }
 
-        _currentDirectoryUnc = parent;
+        _currentDirectoryUnc = parentUnc;
         await ReloadDirectoryAsync();
     }
 
@@ -456,7 +594,21 @@ public partial class MainViewModel : ViewModelBase
         var input = AddressBar.Trim();
         if (string.IsNullOrEmpty(input))
         {
-            StatusMessage = "Enter a UNC path.";
+            StatusMessage = FileProtocol == BrowseProtocol.Sftp
+                ? "Enter an absolute path (for example /home/user)."
+                : "Enter a UNC path.";
+            return;
+        }
+
+        if (FileProtocol == BrowseProtocol.Sftp)
+        {
+            if (_connectedHost is null)
+            {
+                StatusMessage = "Connect to a host first.";
+                return;
+            }
+
+            await NavigateToSftpPathAsync(input);
             return;
         }
 
@@ -527,8 +679,12 @@ public partial class MainViewModel : ViewModelBase
         foreach (var entry in targets)
         {
             var localTarget = entry.IsDirectory
-                ? UncPathBuilder.CombineDownloadDirectory(destinationRoot, entry.FullPath)
-                : UncPathBuilder.CombineDownloadFile(destinationRoot, entry.FullPath);
+                ? (FileProtocol == BrowseProtocol.Sftp
+                    ? SftpPathBuilder.CombineDownloadDirectory(destinationRoot, entry.FullPath)
+                    : UncPathBuilder.CombineDownloadDirectory(destinationRoot, entry.FullPath))
+                : (FileProtocol == BrowseProtocol.Sftp
+                    ? SftpPathBuilder.CombineDownloadFile(destinationRoot, entry.FullPath)
+                    : UncPathBuilder.CombineDownloadFile(destinationRoot, entry.FullPath));
 
             if (File.Exists(localTarget) || Directory.Exists(localTarget))
             {
@@ -568,11 +724,11 @@ public partial class MainViewModel : ViewModelBase
                     {
                         if (entry.IsDirectory)
                         {
-                            await _smb.DownloadDirectoryAsync(entry.FullPath, destinationRoot, overwrite: true, progress, ct);
+                            await ActiveFiles.DownloadDirectoryAsync(entry.FullPath, destinationRoot, overwrite: true, progress, ct);
                         }
                         else
                         {
-                            await _smb.DownloadFileAsync(entry.FullPath, destinationRoot, overwrite: true, progress, ct);
+                            await ActiveFiles.DownloadFileAsync(entry.FullPath, destinationRoot, overwrite: true, progress, ct);
                         }
 
                         downloaded++;
@@ -624,6 +780,12 @@ public partial class MainViewModel : ViewModelBase
     [RelayCommand]
     private Task OpenInExplorerAsync()
     {
+        if (FileProtocol == BrowseProtocol.Sftp)
+        {
+            StatusMessage = "Open in Explorer is only available for SMB paths.";
+            return Task.CompletedTask;
+        }
+
         if (_currentDirectoryUnc is null)
         {
             StatusMessage = "Connect to a host before opening Explorer.";
@@ -719,7 +881,7 @@ public partial class MainViewModel : ViewModelBase
         try
         {
             var destination = UncPathBuilder.CombineUnc(folder, folderName);
-            if (await _smb.ExistsAsync(destination))
+            if (await ActiveFiles.ExistsAsync(destination))
             {
                 var merge = RequestConfirm is not null
                             && await RequestConfirm(
@@ -734,7 +896,7 @@ public partial class MainViewModel : ViewModelBase
             }
 
             var progress = BeginTransfer("Uploading");
-            await RunBusyAsync(ct => _smb.UploadDirectoryAsync(path, folder, overwrite: true, progress, ct));
+            await RunBusyAsync(ct => ActiveFiles.UploadDirectoryAsync(path, folder, overwrite: true, progress, ct));
             await ReloadDirectoryAsync();
             StatusMessage = $"Uploaded folder \"{folderName}\".";
         }
@@ -791,7 +953,7 @@ public partial class MainViewModel : ViewModelBase
         {
             try
             {
-                var children = await _smb.ListDirectoryAsync(entry.FullPath);
+                var children = await ActiveFiles.ListDirectoryAsync(entry.FullPath);
                 if (children.Count > 0)
                 {
                     recursive = true;
@@ -819,7 +981,7 @@ public partial class MainViewModel : ViewModelBase
 
         try
         {
-            await RunBusyAsync(ct => _smb.DeleteEntryAsync(entry.ToEntry(), recursive, ct));
+            await RunBusyAsync(ct => ActiveFiles.DeleteEntryAsync(entry.ToEntry(), recursive, ct));
             ClearFileSelection();
             await ReloadDirectoryAsync();
             StatusMessage = recursive
@@ -848,7 +1010,7 @@ public partial class MainViewModel : ViewModelBase
                 var recursive = false;
                 if (entry.IsDirectory)
                 {
-                    var children = await _smb.ListDirectoryAsync(entry.FullPath);
+                    var children = await ActiveFiles.ListDirectoryAsync(entry.FullPath);
                     recursive = children.Count > 0;
                 }
 
@@ -881,7 +1043,7 @@ public partial class MainViewModel : ViewModelBase
                 {
                     try
                     {
-                        await _smb.DeleteEntryAsync(entry.ToEntry(), recursive, ct);
+                        await ActiveFiles.DeleteEntryAsync(entry.ToEntry(), recursive, ct);
                         deleted++;
                     }
                     catch (Exception ex)
@@ -943,10 +1105,10 @@ public partial class MainViewModel : ViewModelBase
             return;
         }
 
-        var editor = new FileEditorViewModel(_smb, entry);
+        var editor = new FileEditorViewModel(ActiveFiles, entry);
         var saved = await RequestFileEditor(editor);
 
-        if (saved && _currentDirectoryUnc is not null && _smb.IsConnected)
+        if (saved && _currentDirectoryUnc is not null && ActiveFiles.IsConnected)
         {
             try
             {
@@ -990,6 +1152,32 @@ public partial class MainViewModel : ViewModelBase
         }
 
         await RequestVncViewer(record);
+    }
+
+    /// <summary>Opens an interactive SSH terminal for the selected host.</summary>
+    [RelayCommand]
+    private async Task OpenSshAsync()
+    {
+        if (SelectedHost is null)
+        {
+            StatusMessage = "Select a host to open SSH.";
+            return;
+        }
+
+        var record = _repository.GetById(SelectedHost.Id);
+        if (record is null)
+        {
+            StatusMessage = "Host not found in database.";
+            return;
+        }
+
+        if (RequestSshTerminal is null)
+        {
+            StatusMessage = "The SSH terminal is not available.";
+            return;
+        }
+
+        await RequestSshTerminal(record);
     }
 
     private void LaunchExternalVncViewer(HostRecord record)
@@ -1103,39 +1291,20 @@ public partial class MainViewModel : ViewModelBase
         {
             await RunBusyAsync(async ct =>
             {
-                StatusMessage = $"Connecting to {record.IpAddress}…";
+                StatusMessage = FileProtocol == BrowseProtocol.Sftp
+                    ? $"Connecting over SFTP to {record.IpAddress}:{record.EffectiveSshPort}…"
+                    : $"Connecting to {record.IpAddress}…";
                 await _smb.DisconnectAsync(ct);
+                await _sftp.DisconnectAsync(ct);
                 ResetHostConnectionStates();
 
-                await _smb.ConnectAsync(record, ct);
-                _connectedHost = record;
-
-                var (shareName, relative) = UncPathBuilder.ParseSharePath(record.SharePath);
-                _configuredShareRoot = string.IsNullOrEmpty(shareName)
-                    ? null
-                    : UncPathBuilder.BuildUncRoot(record.IpAddress, shareName);
-
-                hostItem.Reachability = HostReachability.Connected;
-
-                if (_pendingNavigationUnc is not null)
+                if (FileProtocol == BrowseProtocol.Sftp)
                 {
-                    var target = _pendingNavigationUnc;
-                    _pendingNavigationUnc = null;
-                    await NavigateToUncAsync(target, ct);
-                    StatusMessage = $"Connected and opened {AddressBar}";
-                }
-                else if (string.IsNullOrEmpty(shareName))
-                {
-                    _currentDirectoryUnc = UncPathBuilder.BuildServerUnc(record.IpAddress);
-                    await ReloadDirectoryAsync(ct);
-                    StatusMessage = $"Connected to {record.IpAddress}";
+                    await ConnectSftpAsync(record, hostItem, ct);
                 }
                 else
                 {
-                    var uncRoot = UncPathBuilder.BuildUncRoot(record.IpAddress, shareName);
-                    _currentDirectoryUnc = UncPathBuilder.CombineUnc(uncRoot, relative);
-                    await ReloadDirectoryAsync(ct);
-                    StatusMessage = $"Connected to {_currentDirectoryUnc}";
+                    await ConnectSmbAsync(record, hostItem, ct);
                 }
             });
         }
@@ -1146,11 +1315,108 @@ public partial class MainViewModel : ViewModelBase
             AddressBar = string.Empty;
             _connectedHost = null;
             _currentDirectoryUnc = null;
+            _configuredShareRoot = null;
+            RaiseBrowseState();
 
             var message = ex.Message;
             StatusMessage = message;
             hostItem.Reachability = ClassifyConnectFailure(message);
         }
+    }
+
+    private async Task ConnectSmbAsync(HostRecord record, HostListItemViewModel hostItem, CancellationToken ct)
+    {
+        await _smb.ConnectAsync(record, ct);
+        _connectedHost = record;
+
+        var (shareName, relative) = UncPathBuilder.ParseSharePath(record.SharePath);
+        _configuredShareRoot = string.IsNullOrEmpty(shareName)
+            ? null
+            : UncPathBuilder.BuildUncRoot(record.IpAddress, shareName);
+
+        hostItem.Reachability = HostReachability.Connected;
+
+        if (_pendingNavigationUnc is not null)
+        {
+            var target = _pendingNavigationUnc;
+            _pendingNavigationUnc = null;
+            await NavigateToUncAsync(target, ct);
+            StatusMessage = $"Connected and opened {AddressBar}";
+        }
+        else if (string.IsNullOrEmpty(shareName))
+        {
+            _currentDirectoryUnc = UncPathBuilder.BuildServerUnc(record.IpAddress);
+            await ReloadDirectoryAsync(ct);
+            StatusMessage = $"Connected to {record.IpAddress}";
+        }
+        else
+        {
+            var uncRoot = UncPathBuilder.BuildUncRoot(record.IpAddress, shareName);
+            _currentDirectoryUnc = UncPathBuilder.CombineUnc(uncRoot, relative);
+            await ReloadDirectoryAsync(ct);
+            StatusMessage = $"Connected to {_currentDirectoryUnc}";
+        }
+    }
+
+    private async Task ConnectSftpAsync(HostRecord record, HostListItemViewModel hostItem, CancellationToken ct)
+    {
+        await _sftp.ConnectAsync(record, ct);
+        _connectedHost = record;
+        _configuredShareRoot = null;
+        hostItem.Reachability = HostReachability.Connected;
+
+        if (_pendingNavigationUnc is not null)
+        {
+            var target = _pendingNavigationUnc;
+            _pendingNavigationUnc = null;
+            await NavigateToSftpPathAsync(target, ct);
+            StatusMessage = $"Connected and opened {AddressBar}";
+            return;
+        }
+
+        _currentDirectoryUnc = _sftp.ConnectedRoot ?? "/";
+        await ReloadDirectoryAsync(ct);
+        StatusMessage = $"Connected over SFTP to {_currentDirectoryUnc}";
+    }
+
+    private async Task SwitchProtocolAsync()
+    {
+        if (_connectedHost is null || SelectedHost is null)
+        {
+            Files.Clear();
+            ClearFileSelection();
+            AddressBar = string.Empty;
+            _currentDirectoryUnc = null;
+            RaiseBrowseState();
+            return;
+        }
+
+        var hostItem = SelectedHost;
+        StatusMessage = FileProtocol == BrowseProtocol.Sftp
+            ? "Switching to SFTP…"
+            : "Switching to SMB…";
+        ConnectTask = ConnectToHostAsync(hostItem);
+        await ConnectTask;
+    }
+
+    private async Task NavigateToSftpPathAsync(string path, CancellationToken cancellationToken = default)
+    {
+        if (_connectedHost is null || !_sftp.IsConnected)
+        {
+            StatusMessage = "Connect to a host first.";
+            return;
+        }
+
+        var normalized = SftpPathBuilder.Normalize(path);
+        if (!await _sftp.ExistsAsync(normalized, cancellationToken))
+        {
+            StatusMessage = $"Path not found: {normalized}";
+            return;
+        }
+
+        _currentDirectoryUnc = normalized;
+        await ReloadDirectoryAsync(cancellationToken);
+        StatusMessage = $"Opened {normalized}";
     }
 
     private static HostReachability ClassifyConnectFailure(string message)
@@ -1235,7 +1501,7 @@ public partial class MainViewModel : ViewModelBase
             return;
         }
 
-        var entries = await _smb.ListDirectoryAsync(_currentDirectoryUnc, cancellationToken);
+        var entries = await ActiveFiles.ListDirectoryAsync(_currentDirectoryUnc, cancellationToken);
         Files.Clear();
         ClearFileSelection();
         foreach (var entry in entries)
@@ -1253,6 +1519,7 @@ public partial class MainViewModel : ViewModelBase
         OnPropertyChanged(nameof(IsShareListView));
         OnPropertyChanged(nameof(CanTransferFiles));
         OnPropertyChanged(nameof(CanDownload));
+        OnPropertyChanged(nameof(CanOpenInExplorer));
         DownloadSelectedEntryCommand.NotifyCanExecuteChanged();
     }
 
@@ -1260,6 +1527,11 @@ public partial class MainViewModel : ViewModelBase
     {
         if (entry.IsShare)
         {
+            if (FileProtocol != BrowseProtocol.Smb)
+            {
+                return;
+            }
+
             if (!UncPathBuilder.TryParseUnc(entry.FullPath, out var parsed) || parsed.ShareName is null)
             {
                 return;
@@ -1350,7 +1622,7 @@ public partial class MainViewModel : ViewModelBase
                             }
 
                             var destination = UncPathBuilder.CombineUnc(folder, folderName);
-                            if (await _smb.ExistsAsync(destination, ct))
+                            if (await ActiveFiles.ExistsAsync(destination, ct))
                             {
                                 var merge = RequestConfirm is not null
                                             && await RequestConfirm(
@@ -1364,7 +1636,7 @@ public partial class MainViewModel : ViewModelBase
                                 }
                             }
 
-                            await _smb.UploadDirectoryAsync(path, folder, overwrite: true, progress, ct);
+                            await ActiveFiles.UploadDirectoryAsync(path, folder, overwrite: true, progress, ct);
                             uploaded++;
                             await ReloadDirectoryAsync();
                             continue;
@@ -1377,7 +1649,7 @@ public partial class MainViewModel : ViewModelBase
                         }
 
                         var fileDestination = UncPathBuilder.CombineFile(folder, path);
-                        if (await _smb.ExistsAsync(fileDestination, ct))
+                        if (await ActiveFiles.ExistsAsync(fileDestination, ct))
                         {
                             var replace = RequestConfirm is not null
                                           && await RequestConfirm(
@@ -1391,7 +1663,7 @@ public partial class MainViewModel : ViewModelBase
                             }
                         }
 
-                        await _smb.UploadFileAsync(path, folder, overwrite: true, progress, ct);
+                        await ActiveFiles.UploadFileAsync(path, folder, overwrite: true, progress, ct);
                         uploaded++;
                         await ReloadDirectoryAsync();
                     }
@@ -1454,8 +1726,12 @@ public partial class MainViewModel : ViewModelBase
         var tasks = Hosts.Select(async host =>
         {
             host.Reachability = HostReachability.Checking;
-            var online = await SmbPortProbe.IsPort445OpenAsync(host.IpAddress);
-            if (_connectedHost?.Id == host.Id && _smb.IsConnected)
+            var record = _repository.GetById(host.Id);
+            var smbOnline = await SmbPortProbe.IsPort445OpenAsync(host.IpAddress);
+            var sshPort = record?.EffectiveSshPort ?? HostRecord.DefaultSshPort;
+            var sshOnline = await TcpPortProbe.IsPortOpenAsync(host.IpAddress, sshPort);
+            var online = smbOnline || sshOnline;
+            if (_connectedHost?.Id == host.Id && ActiveFiles.IsConnected)
             {
                 host.Reachability = HostReachability.Connected;
             }
@@ -1488,7 +1764,11 @@ public partial class MainViewModel : ViewModelBase
         DisplayName = string.IsNullOrWhiteSpace(editor.DisplayName) ? null : editor.DisplayName.Trim(),
         Domain = string.IsNullOrWhiteSpace(editor.Domain) ? null : editor.Domain.Trim(),
         VncPort = editor.ParseVncPort(),
-        VncPassword = string.IsNullOrWhiteSpace(editor.VncPassword) ? null : editor.VncPassword
+        VncPassword = string.IsNullOrWhiteSpace(editor.VncPassword) ? null : editor.VncPassword,
+        SshPort = editor.ParseSshPort(),
+        SshUsername = string.IsNullOrWhiteSpace(editor.SshUsername) ? null : editor.SshUsername.Trim(),
+        SshPassword = string.IsNullOrEmpty(editor.SshPassword) ? null : editor.SshPassword,
+        SftpHomePath = string.IsNullOrWhiteSpace(editor.SftpHomePath) ? null : editor.SftpHomePath.Trim()
     };
 
     private async Task RunBusyAsync(Func<CancellationToken, Task> action)

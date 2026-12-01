@@ -24,12 +24,14 @@ public partial class MainWindow : Window
 
         vm.RequestHostEditor += ShowHostEditorAsync;
         vm.RequestCsvFile += PickCsvFileAsync;
+        vm.RequestExportCsvPath += PickExportCsvPathAsync;
         vm.RequestUploadFiles += PickUploadFilesAsync;
         vm.RequestUploadFolder += PickUploadFolderAsync;
         vm.RequestDownloadFolder += PickDownloadFolderAsync;
         vm.RequestConfirm += ConfirmAsync;
         vm.RequestFileEditor += ShowFileEditorAsync;
         vm.RequestVncViewer += ShowVncViewerAsync;
+        vm.RequestSshTerminal += ShowSshTerminalAsync;
         vm.RequestClearHostSelection += ClearHostSelection;
         vm.RequestClearFileSelection += ClearFileListSelection;
         _ = vm.RefreshAllCommand.ExecuteAsync(null);
@@ -209,6 +211,23 @@ public partial class MainWindow : Window
         return files.Count > 0 ? files[0].TryGetLocalPath() : null;
     }
 
+    private async Task<string?> PickExportCsvPathAsync()
+    {
+        var file = await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
+        {
+            Title = "Export hosts CSV",
+            SuggestedFileName = "hosts.csv",
+            DefaultExtension = "csv",
+            FileTypeChoices =
+            [
+                new FilePickerFileType("CSV") { Patterns = ["*.csv"] },
+                FilePickerFileTypes.All
+            ]
+        });
+
+        return file?.TryGetLocalPath();
+    }
+
     private void OnFilesDoubleTapped(object? sender, TappedEventArgs e)
     {
         if (DataContext is not MainViewModel vm)
@@ -264,6 +283,18 @@ public partial class MainWindow : Window
         };
 
         viewer.Show(this);
+        return Task.CompletedTask;
+    }
+
+    private Task ShowSshTerminalAsync(HostRecord record)
+    {
+        // Non-modal: keep the fleet browser usable while an SSH session is open.
+        var terminal = new SshTerminalWindow
+        {
+            DataContext = new SshTerminalViewModel(record)
+        };
+
+        terminal.Show(this);
         return Task.CompletedTask;
     }
 }
