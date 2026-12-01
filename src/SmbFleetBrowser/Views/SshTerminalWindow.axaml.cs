@@ -1,6 +1,8 @@
 using Avalonia.Controls;
 using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.Threading;
+using SmbFleetBrowser.Services;
 using SmbFleetBrowser.ViewModels;
 
 namespace SmbFleetBrowser.Views;
@@ -14,8 +16,12 @@ public partial class SshTerminalWindow : Window
         InitializeComponent();
         Opened += OnOpened;
         Closed += OnClosed;
-        KeyDown += OnWindowKeyDown;
         DataContextChanged += OnDataContextChanged;
+
+        // Tunnel before any child can swallow Enter / Ctrl+C / Ctrl+D (TextBox used to).
+        TerminalSurface.AddHandler(KeyDownEvent, OnTerminalKeyDown, RoutingStrategies.Tunnel);
+        TerminalSurface.AddHandler(TextInputEvent, OnTerminalTextInput, RoutingStrategies.Tunnel);
+        TerminalSurface.PointerPressed += OnTerminalPointerPressed;
     }
 
     private void OnDataContextChanged(object? sender, EventArgs e)
@@ -43,7 +49,7 @@ public partial class SshTerminalWindow : Window
             }
 
             await vm.ConnectCommand.ExecuteAsync(null);
-            OutputBox.Focus();
+            TerminalSurface.Focus();
         }
         catch (Exception ex)
         {
@@ -64,20 +70,47 @@ public partial class SshTerminalWindow : Window
         }
     }
 
-    private void OnWindowKeyDown(object? sender, KeyEventArgs e)
+    private void OnTerminalPointerPressed(object? sender, PointerPressedEventArgs e)
+    {
+        TerminalSurface.Focus();
+    }
+
+    private void OnTerminalKeyDown(object? sender, KeyEventArgs e)
     {
         if (DataContext is not SshTerminalViewModel vm || !vm.IsConnected)
         {
             return;
         }
 
-        var text = KeyToShellText(e);
+        var text = SshTerminalKeyMap.MapKey(e.Key, e.KeyModifiers);
         if (text is null)
         {
             return;
         }
 
         e.Handled = true;
+        SendToShell(vm, text);
+    }
+
+    private void OnTerminalTextInput(object? sender, TextInputEventArgs e)
+    {
+        if (DataContext is not SshTerminalViewModel vm || !vm.IsConnected)
+        {
+            return;
+        }
+
+        var text = SshTerminalKeyMap.MapTextInput(e.Text);
+        if (text is null)
+        {
+            return;
+        }
+
+        e.Handled = true;
+        SendToShell(vm, text);
+    }
+
+    private static void SendToShell(SshTerminalViewModel vm, string text)
+    {
         try
         {
             vm.SendInput(text);
@@ -95,56 +128,11 @@ public partial class SshTerminalWindow : Window
             try
             {
                 OutputScroller.ScrollToEnd();
-                OutputBox.CaretIndex = OutputBox.Text?.Length ?? 0;
             }
             catch
             {
                 // Window may already be closing.
             }
         }, DispatcherPriority.Background);
-    }
-
-    private static string? KeyToShellText(KeyEventArgs e)
-    {
-        var modifiers = e.KeyModifiers;
-        var ctrl = modifiers.HasFlag(KeyModifiers.Control);
-        var alt = modifiers.HasFlag(KeyModifiers.Alt);
-        var meta = modifiers.HasFlag(KeyModifiers.Meta);
-
-        if (ctrl && !alt && !meta)
-        {
-            return e.Key switch
-            {
-                Key.C => "\x03",
-                Key.D => "\x04",
-                Key.L => "\x0c",
-                Key.U => "\x15",
-                Key.W => "\x17",
-                Key.Z => "\x1a",
-                _ => null
-            };
-        }
-
-        if (modifiers.HasFlag(KeyModifiers.Alt) || modifiers.HasFlag(KeyModifiers.Meta))
-        {
-            return null;
-        }
-
-        return e.Key switch
-        {
-            Key.Enter => "\r",
-            Key.Back => "\b",
-            Key.Tab => "\t",
-            Key.Escape => "\x1b",
-            Key.Up => "\x1b[A",
-            Key.Down => "\x1b[B",
-            Key.Right => "\x1b[C",
-            Key.Left => "\x1b[D",
-            Key.Home => "\x1b[H",
-            Key.End => "\x1b[F",
-            Key.Delete => "\x1b[3~",
-            Key.Space => " ",
-            _ => e.KeySymbol is { Length: > 0 } symbol ? symbol : null
-        };
     }
 }

@@ -148,7 +148,9 @@ public partial class SshTerminalViewModel : ViewModelBase, IDisposable
 
         try
         {
-            _shell.Write(text);
+            // Write raw UTF-8 bytes so control chars (ETX/EOT/CR) are not mangled.
+            var bytes = Encoding.UTF8.GetBytes(text);
+            _shell.Write(bytes, 0, bytes.Length);
             _shell.Flush();
         }
         catch (Exception ex)
