@@ -3,11 +3,11 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Native AOT audit — SMB Fleet Browser</title>
+<title>Native AOT audit — Overseer</title>
 <!--
   Design notes for whoever edits this file next:
 
-  * Palette is taken from the app's own Fluent token set in src/SmbFleetBrowser/App.axaml
+  * Palette is taken from the app's own Fluent token set in src/Overseer/App.axaml
     (BgWindow/BgCard/Line/Text1-3/Accent/Success/Warn/Critical), so the report reads as part
     of the product rather than as a generic document.
   * Type mirrors the app: Segoe UI Variable Text for reading, Segoe UI Variable Display for
@@ -435,7 +435,7 @@
 <div class="page">
 
   <header class="masthead">
-    <p class="kicker">SMB Fleet Browser · Windows desktop · report</p>
+    <p class="kicker">Overseer · Windows desktop · report</p>
     <h1>Native AOT audit:<br>what broke, what changed</h1>
     <p class="verdict">
       The app was <strong>almost AOT-clean already</strong>. Three code sites relied on runtime
@@ -482,7 +482,7 @@
             <td>It resolves views with <code>Type.GetType</code> + <code>Activator</code>. Nothing used it, and under AOT it could only return “Not Found”.</td>
           </tr>
           <tr>
-            <td><code>SmbFleetBrowser.csproj</code></td>
+            <td><code>Overseer.csproj</code></td>
             <td>Dropped the unused <code>Avalonia.Controls.DataGrid</code> 12.1.2 reference</td>
             <td>Never referenced in XAML or code, and pinned to an older Avalonia than the rest of the app.</td>
           </tr>
@@ -497,7 +497,7 @@
             <td>The documented <code>--self-contained false</code> command stopped working once <code>PublishAot</code> was set: <code>NETSDK1102</code>.</td>
           </tr>
           <tr>
-            <td><code>tests/…/SmbFleetBrowser.Tests.csproj</code></td>
+            <td><code>tests/…/Overseer.Tests.csproj</code></td>
             <td><code>SQLitePCLRaw.lib.e_sqlite3</code> 2.1.12 → 3.53.3</td>
             <td>Package downgrade error (<code>NU1605</code>) meant <code>dotnet test</code> could not restore at all.</td>
           </tr>
@@ -647,7 +647,7 @@ props on contract=0
       <p class="where">Data/ViewerSettings.cs:20,34 · IL2026 + IL3050</p>
 
       <p>
-        Two settings live in <code>%LOCALAPPDATA%\SmbFleetBrowser\settings.json</code>: whether VNC
+        Two settings live in <code>%LOCALAPPDATA%\Overseer\settings.json</code>: whether VNC
         opens in an external viewer, and whether the built-in viewer captures system shortcuts. Both
         went through <code>JsonSerializer</code> with no metadata.
       </p>
@@ -728,7 +728,7 @@ props on contract=0
         <h3>Build hygiene around the AOT switch</h3>
         <span class="pill p3">P3 · cleanup</span>
       </div>
-      <p class="where">SmbFleetBrowser.csproj · tests/SmbFleetBrowser.Tests.csproj</p>
+      <p class="where">Overseer.csproj · tests/Overseer.Tests.csproj</p>
 
       <h4>Unused DataGrid reference</h4>
       <p>
@@ -764,17 +764,17 @@ props on contract=0
       <code>MSB3073 … link.exe</code> when the C++ build tools are missing.
     </p>
     <pre><code><span class="cmt"># publish: expect no IL2026 / IL3050 lines at all</span>
-dotnet publish src/SmbFleetBrowser/SmbFleetBrowser.csproj -c Release -r win-x64 -p:PublishAot=true
+dotnet publish src/Overseer/Overseer.csproj -c Release -r win-x64 -p:PublishAot=true
 
 <span class="cmt"># output: one executable + native dependencies</span>
-<span class="cmt">#   SmbFleetBrowser.exe  22.9 MB</span>
+<span class="cmt">#   Overseer.exe  22.9 MB</span>
 <span class="cmt">#   av_libglesv2.dll  e_sqlite3.dll  libHarfBuzzSharp.dll  libSkiaSharp.dll</span>
 
 <span class="cmt"># tests: 147 total, 141 pass</span>
-dotnet test SmbFleetBrowser.sln -c Release
+dotnet test Overseer.sln -c Release
 
 <span class="cmt"># framework-dependent build (no AOT): must opt out explicitly</span>
-dotnet publish src/SmbFleetBrowser/SmbFleetBrowser.csproj -c Release -r win-x64   -p:PublishAot=false --self-contained false</code></pre>
+dotnet publish src/Overseer/Overseer.csproj -c Release -r win-x64   -p:PublishAot=false --self-contained false</code></pre>
     <p>
       The six failing tests (<code>WindowRenderingTests</code>,
       <code>VncViewerViewModelCaptureTests</code>,

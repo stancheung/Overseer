@@ -1,0 +1,215 @@
+<Application xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="Overseer.App"
+             RequestedThemeVariant="Light">
+
+    <Application.Resources>
+        <ResourceDictionary>
+            <!-- Fluent light surfaces -->
+            <SolidColorBrush x:Key="BgWindow">#F3F3F3</SolidColorBrush>
+            <SolidColorBrush x:Key="BgLayer">#FAFAFA</SolidColorBrush>
+            <SolidColorBrush x:Key="BgCard">#FFFFFF</SolidColorBrush>
+            <SolidColorBrush x:Key="BgSubtle">#F9F9F9</SolidColorBrush>
+            <SolidColorBrush x:Key="BgHover">#F5F5F5</SolidColorBrush>
+            <SolidColorBrush x:Key="BgPressed">#EFEFEF</SolidColorBrush>
+
+            <SolidColorBrush x:Key="Line">#E5E5E5</SolidColorBrush>
+            <SolidColorBrush x:Key="LineStrong">#D6D6D6</SolidColorBrush>
+
+            <!-- Fluent ink -->
+            <SolidColorBrush x:Key="Text1">#1A1A1A</SolidColorBrush>
+            <SolidColorBrush x:Key="Text2">#5D5D5D</SolidColorBrush>
+            <SolidColorBrush x:Key="Text3">#8A8A8A</SolidColorBrush>
+
+            <!-- Windows accent + status -->
+            <SolidColorBrush x:Key="Accent">#0067C0</SolidColorBrush>
+            <SolidColorBrush x:Key="AccentHover">#1975C5</SolidColorBrush>
+            <SolidColorBrush x:Key="AccentPressed">#318CCF</SolidColorBrush>
+            <SolidColorBrush x:Key="AccentTint">#E8F1FB</SolidColorBrush>
+            <SolidColorBrush x:Key="Success">#0F7B0F</SolidColorBrush>
+            <SolidColorBrush x:Key="SuccessTint">#DFF6DD</SolidColorBrush>
+            <SolidColorBrush x:Key="Warn">#9D5D00</SolidColorBrush>
+            <SolidColorBrush x:Key="WarnTint">#FFF4CE</SolidColorBrush>
+            <SolidColorBrush x:Key="Critical">#C42B1C</SolidColorBrush>
+            <SolidColorBrush x:Key="CriticalTint">#FDE7E9</SolidColorBrush>
+        </ResourceDictionary>
+    </Application.Resources>
+
+    <Application.Styles>
+        <FluentTheme />
+
+        <Style Selector="Window">
+            <Setter Property="Background" Value="{DynamicResource BgWindow}" />
+            <Setter Property="FontFamily" Value="Segoe UI Variable Text, Segoe UI" />
+            <Setter Property="FontSize" Value="14" />
+        </Style>
+
+        <!-- ============ Type ============ -->
+        <Style Selector="TextBlock">
+            <Setter Property="FontFamily" Value="Segoe UI Variable Text, Segoe UI" />
+        </Style>
+
+        <Style Selector="TextBlock.caption">
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="Foreground" Value="{DynamicResource Text3}" />
+        </Style>
+
+        <Style Selector="TextBlock.secondary">
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="Foreground" Value="{DynamicResource Text2}" />
+        </Style>
+
+        <Style Selector="TextBlock.title">
+            <Setter Property="FontFamily" Value="Segoe UI Variable Display, Segoe UI" />
+            <Setter Property="FontSize" Value="19" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Foreground" Value="{DynamicResource Text1}" />
+        </Style>
+
+        <Style Selector="TextBlock.mono">
+            <Setter Property="FontFamily" Value="Cascadia Mono, Consolas, monospace" />
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="Foreground" Value="{DynamicResource Text2}" />
+        </Style>
+
+        <!-- ============ Buttons (Fluent) ============ -->
+        <Style Selector="Button">
+            <Setter Property="Background" Value="#FBFBFB" />
+            <Setter Property="Foreground" Value="{DynamicResource Text1}" />
+            <Setter Property="BorderBrush" Value="#E1E1E1" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="CornerRadius" Value="4" />
+            <Setter Property="Padding" Value="12,5" />
+            <Setter Property="MinHeight" Value="30" />
+            <Setter Property="FontFamily" Value="Segoe UI Variable Text, Segoe UI" />
+            <Setter Property="FontSize" Value="13" />
+            <Setter Property="FontWeight" Value="Normal" />
+            <Setter Property="HorizontalContentAlignment" Value="Center" />
+            <Setter Property="VerticalContentAlignment" Value="Center" />
+        </Style>
+
+        <Style Selector="Button:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="#F3F3F3" />
+            <Setter Property="BorderBrush" Value="#DBDBDB" />
+        </Style>
+
+        <Style Selector="Button:pressed /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="#EDEDED" />
+        </Style>
+
+        <Style Selector="Button.accent">
+            <Setter Property="Background" Value="{DynamicResource Accent}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource Accent}" />
+            <Setter Property="Foreground" Value="White" />
+        </Style>
+
+        <Style Selector="Button.accent:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource AccentHover}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource AccentHover}" />
+        </Style>
+
+        <Style Selector="Button.accent:pointerover">
+            <Setter Property="Foreground" Value="White" />
+        </Style>
+
+        <Style Selector="Button.accent:pressed /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource AccentPressed}" />
+        </Style>
+
+        <Style Selector="Button.danger">
+            <Setter Property="Background" Value="{DynamicResource Critical}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource Critical}" />
+            <Setter Property="Foreground" Value="White" />
+        </Style>
+
+        <Style Selector="Button.danger:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="#A4262C" />
+            <Setter Property="BorderBrush" Value="#A4262C" />
+        </Style>
+
+        <Style Selector="Button.danger:pointerover">
+            <Setter Property="Foreground" Value="White" />
+        </Style>
+
+        <!-- icon-only command button -->
+        <Style Selector="Button.icon">
+            <Setter Property="Width" Value="32" />
+            <Setter Property="Height" Value="30" />
+            <Setter Property="MinHeight" Value="0" />
+            <Setter Property="Padding" Value="0" />
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="FontFamily" Value="Segoe Fluent Icons, Segoe MDL2 Assets" />
+            <Setter Property="FontSize" Value="14" />
+            <Setter Property="Foreground" Value="{DynamicResource Text2}" />
+            <Setter Property="CornerRadius" Value="4" />
+        </Style>
+
+        <Style Selector="Button.icon:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource BgHover}" />
+        </Style>
+
+        <Style Selector="Button.icon:pressed /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource BgPressed}" />
+        </Style>
+
+        <!-- inline text button -->
+        <Style Selector="Button.link">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="Padding" Value="4,2" />
+            <Setter Property="MinHeight" Value="0" />
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="Foreground" Value="{DynamicResource Accent}" />
+        </Style>
+
+        <Style Selector="Button.link:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="Transparent" />
+        </Style>
+
+        <!-- ============ Inputs ============ -->
+        <Style Selector="TextBox">
+            <Setter Property="Background" Value="#FBFBFB" />
+            <Setter Property="Foreground" Value="{DynamicResource Text1}" />
+            <Setter Property="BorderBrush" Value="#DCDCDC" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="CornerRadius" Value="4" />
+            <Setter Property="Padding" Value="10,6" />
+            <Setter Property="MinHeight" Value="32" />
+            <Setter Property="FontFamily" Value="Segoe UI Variable Text, Segoe UI" />
+            <Setter Property="FontSize" Value="13" />
+        </Style>
+
+        <!-- ============ Lists ============ -->
+        <Style Selector="ListBox">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="Padding" Value="0" />
+        </Style>
+
+        <Style Selector="ListBoxItem">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="Padding" Value="8,6" />
+            <Setter Property="Margin" Value="0,1" />
+            <Setter Property="CornerRadius" Value="4" />
+            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+            <Setter Property="VerticalContentAlignment" Value="Center" />
+        </Style>
+
+        <Style Selector="ListBoxItem:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource BgHover}" />
+        </Style>
+
+        <Style Selector="ListBoxItem:selected /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource AccentTint}" />
+        </Style>
+
+        <Style Selector="ToolTip">
+            <Setter Property="Background" Value="#FBFBFB" />
+            <Setter Property="BorderBrush" Value="#E1E1E1" />
+            <Setter Property="Foreground" Value="{DynamicResource Text1}" />
+            <Setter Property="FontFamily" Value="Segoe UI Variable Text, Segoe UI" />
+            <Setter Property="FontSize" Value="12" />
+        </Style>
+    </Application.Styles>
+</Application>

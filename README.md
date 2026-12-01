@@ -2,7 +2,7 @@
 
 Avalonia desktop app for managing a LAN fleet of Windows (and SSH-capable) hosts from one place. Browse files over **SMB** or **SFTP**, open an **SSH** terminal, and view desktops over **VNC** (including UltraVNC multi-monitor stitching). Hosts, credentials, and per-machine paths live in a local SQLite database.
 
-Formerly **SMB Fleet Browser** — the product name is now **Overseer**. Existing `%LOCALAPPDATA%\SmbFleetBrowser` databases are copied into `%LOCALAPPDATA%\Overseer` on first launch.
+The product, solution, and projects are **Overseer**. Existing `%LOCALAPPDATA%\SmbFleetBrowser` databases are copied into `%LOCALAPPDATA%\Overseer` on first launch. The GitHub repository is still [stancheung/smb-fleet-browser](https://github.com/stancheung/smb-fleet-browser) until it is renamed in repository settings; GitHub keeps the old URL working after that rename.
 
 ## Requirements
 
@@ -16,17 +16,17 @@ Formerly **SMB Fleet Browser** — the product name is now **Overseer**. Existin
 git clone https://github.com/stancheung/smb-fleet-browser.git
 cd smb-fleet-browser
 dotnet restore
-dotnet build SmbFleetBrowser.sln -c Release
-dotnet run --project src/SmbFleetBrowser/SmbFleetBrowser.csproj -c Release
+dotnet build Overseer.sln -c Release
+dotnet run --project src/Overseer/Overseer.csproj -c Release
 ```
 
-Published binary name: **`Overseer.exe`** (assembly renamed; project folder keeps `SmbFleetBrowser` for now).
+The published binary is **`Overseer.exe`**. Solution, project, and namespace names match that.
 
 **Native AOT publish (win-x64):**
 
 ```powershell
-dotnet publish src/SmbFleetBrowser/SmbFleetBrowser.csproj -c Release -r win-x64 -p:PublishAot=true
-# Output: src/SmbFleetBrowser/bin/Release/net10.0/win-x64/publish/Overseer.exe …
+dotnet publish src/Overseer/Overseer.csproj -c Release -r win-x64 -p:PublishAot=true
+# Output: src/Overseer/bin/Release/net10.0/win-x64/publish/Overseer.exe …
 ```
 
 ### Linux / CI note
@@ -95,8 +95,8 @@ Schema columns include the previous SMB/VNC fields plus `SshPort`, `SshUsername`
 ## Solution layout
 
 ```text
-SmbFleetBrowser.sln
-src/SmbFleetBrowser/          (assembly name: Overseer)
+Overseer.sln
+src/Overseer/
   Data/                       SQLite host repository
   Models/
   Services/                   DPAPI, CSV, SMB (Windows WNet), SFTP/SSH.NET, RFB/VNC
