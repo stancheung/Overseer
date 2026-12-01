@@ -21,9 +21,10 @@ public partial class App : Application
         {
             var repository = new HostRepository(DatabasePaths.GetDatabasePath(), AppServices.CreatePasswordProtector());
             var smb = AppServices.CreateSmbConnectionService();
+            var sftp = AppServices.CreateSftpConnectionService();
             desktop.MainWindow = new MainWindow
             {
-                DataContext = new MainViewModel(repository, smb)
+                DataContext = new MainViewModel(repository, smb, sftp)
             };
         }
 

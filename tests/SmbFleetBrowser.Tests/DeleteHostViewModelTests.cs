@@ -31,7 +31,7 @@ public class DeleteHostViewModelTests : IDisposable
     private (MainViewModel Vm, HostRepository Repo) CreateVm()
     {
         var repository = new HostRepository(_dbPath, new PlainTextPasswordProtector());
-        return (new MainViewModel(repository, _smb), repository);
+        return (new MainViewModel(repository, _smb, new SftpConnectionService()), repository);
     }
 
   private static HostListItemViewModel MakeItem(long id, string ip, string? displayName = null) =>

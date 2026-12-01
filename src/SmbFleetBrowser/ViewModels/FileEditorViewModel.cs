@@ -11,13 +11,13 @@ namespace SmbFleetBrowser.ViewModels;
 /// </summary>
 public partial class FileEditorViewModel : ViewModelBase
 {
-    private readonly ISmbConnectionService _smb;
+    private readonly IRemoteFileSession _files;
     private RemoteTextDocument? _document;
     private string _originalText = string.Empty;
 
-    public FileEditorViewModel(ISmbConnectionService smb, SmbFileItemViewModel entry)
+    public FileEditorViewModel(IRemoteFileSession files, SmbFileItemViewModel entry)
     {
-        _smb = smb;
+        _files = files;
         FilePath = entry.FullPath;
         FileName = entry.Name;
     }
@@ -75,7 +75,7 @@ public partial class FileEditorViewModel : ViewModelBase
         IsBusy = true;
         try
         {
-            var document = await _smb.ReadTextFileAsync(FilePath);
+            var document = await _files.ReadTextFileAsync(FilePath);
             _document = document;
             _originalText = document.Text;
             Text = document.Text;
@@ -119,7 +119,7 @@ public partial class FileEditorViewModel : ViewModelBase
         IsBusy = true;
         try
         {
-            await _smb.WriteTextFileAsync(_document, Text);
+            await _files.WriteTextFileAsync(_document, Text);
             _originalText = Text;
             SavedAnyChange = true;
             StatusMessage = $"Saved {FileName} to the share.";

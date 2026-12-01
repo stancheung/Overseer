@@ -23,4 +23,6 @@ public static class AppServices
 
         return new UnsupportedSmbConnectionService();
     }
+
+    public static ISftpConnectionService CreateSftpConnectionService() => new SftpConnectionService();
 }

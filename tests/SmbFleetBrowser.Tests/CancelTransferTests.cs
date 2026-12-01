@@ -32,7 +32,7 @@ public class CancelTransferTests : IDisposable
     {
         var repository = new HostRepository(_dbPath, new PlainTextPasswordProtector());
         var smb = new HoldUntilCancelled();
-        var vm = new MainViewModel(repository, smb);
+        var vm = new MainViewModel(repository, smb, new SftpConnectionService());
         typeof(MainViewModel).GetField("_currentDirectoryUnc", BindingFlags.Instance | BindingFlags.NonPublic)!
             .SetValue(vm, @"\\10.0.0.5\Data");
 
@@ -69,7 +69,7 @@ public class CancelTransferTests : IDisposable
     {
         var repository = new HostRepository(_dbPath, new PlainTextPasswordProtector());
         var smb = new HoldUntilCancelled(completeFirstUpload: true);
-        var vm = new MainViewModel(repository, smb);
+        var vm = new MainViewModel(repository, smb, new SftpConnectionService());
         typeof(MainViewModel).GetField("_currentDirectoryUnc", BindingFlags.Instance | BindingFlags.NonPublic)!
             .SetValue(vm, @"\\10.0.0.5\Data");
 

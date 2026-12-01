@@ -32,7 +32,7 @@ public class NavigationViewModelTests : IDisposable
         var repository = new HostRepository(_dbPath, new PlainTextPasswordProtector());
         repository.Insert(new HostUpsert { IpAddress = "10.0.0.1", Username = "u", Password = "p", SharePath = "Share" });
 
-        var vm = new MainViewModel(repository, new InertSmbService());
+        var vm = new MainViewModel(repository, new InertSmbService(), new SftpConnectionService());
         vm.LoadHostsCommand.Execute(null);
         vm.AddressBar = @"\\203.0.113.9\Share";
 
@@ -45,7 +45,7 @@ public class NavigationViewModelTests : IDisposable
     public void Share_list_view_disables_file_transfers()
     {
         var repository = new HostRepository(_dbPath, new PlainTextPasswordProtector());
-        var vm = new MainViewModel(repository, new ConnectedInertSmbService());
+        var vm = new MainViewModel(repository, new ConnectedInertSmbService(), new SftpConnectionService());
 
         var shareListField = typeof(MainViewModel).GetField("_currentDirectoryUnc", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
         shareListField!.SetValue(vm, @"\\10.0.0.5");

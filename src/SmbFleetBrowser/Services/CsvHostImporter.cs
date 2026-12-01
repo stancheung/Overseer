@@ -5,8 +5,8 @@ namespace SmbFleetBrowser.Services;
 
 /// <summary>
 /// Reads host CSVs. When the first row is a header, columns are matched by name so they can appear
-/// in any order and every host setting can be imported, including the VNC ones. A headerless file
-/// falls back to the original positional layout.
+/// in any order and every host setting can be imported, including VNC and SSH fields. A headerless
+/// file falls back to the original positional layout.
 /// </summary>
 public static class CsvHostImporter
 {
@@ -18,6 +18,10 @@ public static class CsvHostImporter
     private const string Domain = "domain";
     private const string VncPort = "vnc_port";
     private const string VncPassword = "vnc_password";
+    private const string SshPort = "ssh_port";
+    private const string SshUsername = "ssh_username";
+    private const string SshPassword = "ssh_password";
+    private const string SftpHomePath = "sftp_home_path";
 
     private static readonly string[] RequiredFields = [Ip, Username, Password];
 
@@ -56,6 +60,26 @@ public static class CsvHostImporter
         ["vncpassword"] = VncPassword,
         ["vnc_pass"] = VncPassword,
         ["vncpass"] = VncPassword,
+
+        ["ssh_port"] = SshPort,
+        ["sshport"] = SshPort,
+
+        ["ssh_username"] = SshUsername,
+        ["sshusername"] = SshUsername,
+        ["ssh_user"] = SshUsername,
+        ["sshuser"] = SshUsername,
+
+        ["ssh_password"] = SshPassword,
+        ["sshpassword"] = SshPassword,
+        ["ssh_pass"] = SshPassword,
+        ["sshpass"] = SshPassword,
+
+        ["sftp_home_path"] = SftpHomePath,
+        ["sftphomepath"] = SftpHomePath,
+        ["sftp_home"] = SftpHomePath,
+        ["sftphome"] = SftpHomePath,
+        ["sftp_path"] = SftpHomePath,
+        ["sftppath"] = SftpHomePath,
     };
 
     public static IReadOnlyList<HostUpsert> Parse(string csvContent)
@@ -122,8 +146,12 @@ public static class CsvHostImporter
             SharePath = sharePath ?? string.Empty,
             DisplayName = NullIfEmpty(Read(fields, headerMap, DisplayName, 4)),
             Domain = NullIfEmpty(Read(fields, headerMap, Domain, 5)),
-            VncPort = ParseVncPort(Read(fields, headerMap, VncPort, 6), lineNumber),
-            VncPassword = NullIfEmpty(Read(fields, headerMap, VncPassword, 7))
+            VncPort = ParsePort(Read(fields, headerMap, VncPort, 6), lineNumber, "VNC"),
+            VncPassword = NullIfEmpty(Read(fields, headerMap, VncPassword, 7)),
+            SshPort = ParsePort(Read(fields, headerMap, SshPort, 8), lineNumber, "SSH"),
+            SshUsername = NullIfEmpty(Read(fields, headerMap, SshUsername, 9)),
+            SshPassword = Read(fields, headerMap, SshPassword, 10),
+            SftpHomePath = NullIfEmpty(Read(fields, headerMap, SftpHomePath, 11))
         };
     }
 
@@ -157,7 +185,7 @@ public static class CsvHostImporter
         return index >= 0 && index < fields.Count ? fields[index] : null;
     }
 
-    private static int? ParseVncPort(string? value, int lineNumber)
+    private static int? ParsePort(string? value, int lineNumber, string label)
     {
         if (string.IsNullOrWhiteSpace(value))
         {
@@ -166,7 +194,7 @@ public static class CsvHostImporter
 
         if (!int.TryParse(value.Trim(), out var port) || port is <= 0 or > 65535)
         {
-            throw new FormatException($"Line {lineNumber}: the VNC port must be a whole number between 1 and 65535.");
+            throw new FormatException($"Line {lineNumber}: the {label} port must be a whole number between 1 and 65535.");
         }
 
         return port;

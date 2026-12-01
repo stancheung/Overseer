@@ -112,7 +112,7 @@ public class WindowRenderingTests
             try
             {
                 var repository = new HostRepository(dbPath, new PlainTextPasswordProtector());
-                var viewModel = new MainViewModel(repository, new UnsupportedSmbConnectionService())
+                var viewModel = new MainViewModel(repository, new UnsupportedSmbConnectionService(), new SftpConnectionService())
                 {
                     IsTransferring = true,
                     TransferLabel = "Uploading q1.xlsx",

@@ -15,7 +15,7 @@ public class DeleteEntryViewModelTests : IDisposable
     private MainViewModel CreateViewModel()
     {
         var repository = new HostRepository(_dbPath, new PlainTextPasswordProtector());
-        return new MainViewModel(repository, _smb);
+        return new MainViewModel(repository, _smb, new SftpConnectionService());
     }
 
     public void Dispose()

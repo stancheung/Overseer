@@ -40,7 +40,7 @@ public class DownHostConnectTests : IDisposable
         });
 
         var smb = new DownHostService();
-        var vm = new MainViewModel(repository, smb);
+        var vm = new MainViewModel(repository, smb, new SftpConnectionService());
         vm.SelectedHost = vm.Hosts[0];
         await vm.ConnectTask;
 
