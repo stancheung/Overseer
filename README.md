@@ -19,12 +19,27 @@ dotnet build SmbFleetBrowser.sln -c Release
 dotnet run --project src/SmbFleetBrowser/SmbFleetBrowser.csproj -c Release
 ```
 
-**Self-contained publish (win-x64):**
+**Native AOT publish (win-x64):**
 
 ```powershell
-dotnet publish src/SmbFleetBrowser/SmbFleetBrowser.csproj -c Release -r win-x64 --self-contained false
+dotnet publish src/SmbFleetBrowser/SmbFleetBrowser.csproj -c Release -r win-x64 -p:PublishAot=true
 # Output: src/SmbFleetBrowser/bin/Release/net10.0/win-x64/publish/
+#   SmbFleetBrowser.exe plus av_libglesv2.dll, e_sqlite3.dll,
+#   libHarfBuzzSharp.dll, libSkiaSharp.dll
 ```
+
+The project sets `PublishAot=true`, so every publish is ready-to-run and needs the
+MSVC linker and C++ build tools from Visual Studio Build Tools. Without them the
+publish stops at `MSB3073 ... link.exe`. A framework-dependent build only works
+when AOT is explicitly turned off:
+
+```powershell
+dotnet publish src/SmbFleetBrowser/SmbFleetBrowser.csproj -c Release -r win-x64 -p:PublishAot=false --self-contained false
+```
+
+AOT and trimming disable reflection-based JSON serialization; new persisted types need
+`[JsonSerializable]` metadata (see `Data/ViewerSettings.cs` and
+[docs/native-aot-report.html](docs/native-aot-report.html)).
 
 ### Linux / CI note
 

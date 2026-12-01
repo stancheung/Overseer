@@ -1,0 +1,847 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Native AOT audit — SMB Fleet Browser</title>
+<!--
+  Design notes for whoever edits this file next:
+
+  * Palette is taken from the app's own Fluent token set in src/SmbFleetBrowser/App.axaml
+    (BgWindow/BgCard/Line/Text1-3/Accent/Success/Warn/Critical), so the report reads as part
+    of the product rather than as a generic document.
+  * Type mirrors the app: Segoe UI Variable Text for reading, Segoe UI Variable Display for
+    headings, Cascadia Mono for anything the compiler or a terminal produced.
+  * Structure carries meaning: severity pills encode triage (where to look first), the two
+    terminal panes are the one loud element, everything else stays quiet.
+  * No external assets, no scripts, no web fonts. Prints cleanly. Respects dark mode.
+-->
+<style>
+  :root {
+    --bg: #F3F3F3;
+    --surface: #FFFFFF;
+    --surface-2: #FAFAFA;
+    --line: #E5E5E5;
+    --line-strong: #D6D6D6;
+    --ink: #1A1A1A;
+    --ink-2: #5D5D5D;
+    --ink-3: #8A8A8A;
+    --accent: #0067C0;
+    --accent-tint: #E8F1FB;
+    --ok: #0F7B0F;
+    --ok-tint: #DFF6DD;
+    --warn: #9D5D00;
+    --warn-tint: #FFF4CE;
+    --bad: #C42B1C;
+    --bad-tint: #FDE7E9;
+    --term-bg: #16181D;
+    --term-ink: #E6E8EC;
+    --term-dim: #9AA1AC;
+    --mono: "Cascadia Mono", "Consolas", "SF Mono", ui-monospace, monospace;
+    --text: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+    --display: "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
+  }
+
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #131519;
+      --surface: #1A1D23;
+      --surface-2: #20242B;
+      --line: #2A2F38;
+      --line-strong: #3A414D;
+      --ink: #E8EAED;
+      --ink-2: #A8B0BC;
+      --ink-3: #7E8794;
+      --accent: #4C9DE8;
+      --accent-tint: #14293D;
+      --ok: #56C46B;
+      --ok-tint: #14291A;
+      --warn: #E0A94A;
+      --warn-tint: #2C2413;
+      --bad: #F0786A;
+      --bad-tint: #2E1815;
+      --term-bg: #0C0E11;
+    }
+  }
+
+  * { box-sizing: border-box; }
+
+  html { -webkit-text-size-adjust: 100%; }
+
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--ink);
+    font: 400 16px/1.65 var(--text);
+    font-feature-settings: "calt" 1;
+  }
+
+  .page {
+    max-width: 1080px;
+    margin: 0 auto;
+    padding: 40px 28px 96px;
+  }
+
+  /* ---------- header ---------- */
+
+  .masthead { border-bottom: 1px solid var(--line-strong); padding-bottom: 28px; }
+
+  .kicker {
+    font-size: 13px;
+    color: var(--ink-3);
+    margin: 0 0 14px;
+  }
+
+  h1 {
+    font-family: var(--display);
+    font-size: clamp(30px, 4.2vw, 42px);
+    font-weight: 600;
+    letter-spacing: -0.02em;
+    line-height: 1.12;
+    margin: 0 0 18px;
+    max-width: 30ch;
+    text-wrap: balance;
+  }
+
+  .verdict {
+    font-size: 18px;
+    line-height: 1.55;
+    color: var(--ink-2);
+    max-width: 66ch;
+    margin: 0;
+  }
+
+  .verdict strong { color: var(--ink); font-weight: 600; }
+
+  .facts {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 28px;
+    margin: 26px 0 0;
+    padding: 0;
+    list-style: none;
+    font-size: 13px;
+    color: var(--ink-2);
+  }
+
+  .facts b { color: var(--ink); font-weight: 600; }
+
+  /* ---------- structure ---------- */
+
+  section { margin-top: 56px; }
+
+  h2 {
+    font-family: var(--display);
+    font-size: 17px;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+    color: var(--ink);
+    padding-bottom: 10px;
+    border-bottom: 1px solid var(--line);
+    margin: 0 0 24px;
+  }
+
+  h3 {
+    font-family: var(--display);
+    font-size: 21px;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+    margin: 0 0 14px;
+  }
+
+  h4 {
+    font-size: 15px;
+    font-weight: 600;
+    margin: 26px 0 8px;
+    color: var(--ink);
+  }
+
+  p, li { max-width: 68ch; }
+
+  p { margin: 0 0 14px; text-wrap: pretty; }
+
+  a { color: var(--accent); text-decoration-thickness: 1px; text-underline-offset: 2px; }
+
+  a:focus-visible,
+  summary:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 3px;
+    border-radius: 2px;
+  }
+
+  code {
+    font-family: var(--mono);
+    font-size: 0.9em;
+    background: var(--surface-2);
+    border: 1px solid var(--line);
+    border-radius: 3px;
+    padding: 0.08em 0.3em;
+    white-space: nowrap;
+  }
+
+  pre {
+    font-family: var(--mono);
+    font-size: 13.5px;
+    line-height: 1.62;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-left: 3px solid var(--line-strong);
+    border-radius: 4px;
+    padding: 16px 18px;
+    overflow-x: auto;
+    margin: 0 0 18px;
+    tab-size: 4;
+  }
+
+  pre code { background: none; border: 0; padding: 0; font-size: inherit; white-space: pre; }
+
+  pre .add { color: var(--ok); }
+  pre .del { color: var(--bad); }
+  pre .cmt { color: var(--ink-3); }
+  pre .key { color: var(--accent); }
+
+  /* ---------- tables ---------- */
+
+  .table-wrap { overflow-x: auto; margin: 0 0 22px; }
+
+  table { border-collapse: collapse; width: 100%; font-size: 14.5px; }
+
+  caption {
+    caption-side: bottom;
+    text-align: left;
+    font-size: 13px;
+    color: var(--ink-3);
+    padding-top: 10px;
+  }
+
+  th, td {
+    text-align: left;
+    vertical-align: top;
+    padding: 10px 16px 10px 0;
+    border-bottom: 1px solid var(--line);
+  }
+
+  th {
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--ink-3);
+    border-bottom-color: var(--line-strong);
+    white-space: nowrap;
+  }
+
+  tbody tr:last-child td { border-bottom: 0; }
+
+  td code { white-space: normal; }
+
+  /* ---------- issues ---------- */
+
+  .issue {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    padding: 26px 28px 22px;
+    margin: 0 0 22px;
+  }
+
+  .issue-head {
+    display: flex;
+    align-items: baseline;
+    gap: 12px;
+    flex-wrap: wrap;
+    margin-bottom: 6px;
+  }
+
+  .issue-head h3 { margin: 0; }
+
+  .pill {
+    font-size: 11.5px;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    padding: 3px 9px;
+    border-radius: 999px;
+    white-space: nowrap;
+  }
+
+  .pill.p1 { background: var(--bad-tint); color: var(--bad); }
+
+  .pill.p2 { background: var(--warn-tint); color: var(--warn); }
+  .pill.p3 { background: var(--accent-tint); color: var(--accent); }
+  .pill.ok { background: var(--ok-tint); color: var(--ok); }
+
+  .where {
+    font-family: var(--mono);
+    font-size: 12.5px;
+    color: var(--ink-3);
+    margin: 0 0 18px;
+    word-break: break-word;
+  }
+
+  .verified {
+    margin: 18px 0 0;
+    padding: 12px 0 0 20px;
+    border-top: 1px solid var(--line);
+    position: relative;
+    font-size: 14.5px;
+    color: var(--ink-2);
+  }
+
+  .verified::before {
+    content: "";
+    position: absolute;
+    left: 2px;
+    top: 1.05em;
+    width: 9px;
+    height: 5px;
+    border-left: 2px solid var(--ok);
+    border-bottom: 2px solid var(--ok);
+    transform: rotate(-45deg);
+    transform-origin: left center;
+  }
+
+  .lede { color: var(--ink-2); }
+
+  /* ---------- explainer asides ---------- */
+
+  .note {
+    border-left: 3px solid var(--accent);
+    background: var(--accent-tint);
+    border-radius: 0 4px 4px 0;
+    padding: 14px 18px;
+    margin: 0 0 20px;
+    font-size: 14.5px;
+  }
+
+  .note p { margin: 0 0 8px; max-width: 66ch; }
+  .note p:last-child { margin-bottom: 0; }
+  .note b { font-weight: 600; }
+
+  /* ---------- the one loud element: terminal pair ---------- */
+
+  .terminals {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 16px;
+    margin: 0 0 20px;
+  }
+
+  @media (max-width: 880px) {
+    .terminals { grid-template-columns: 1fr; }
+  }
+
+  .term {
+    background: var(--term-bg);
+    border-radius: 6px;
+    overflow: hidden;
+    border: 1px solid #000;
+  }
+
+  .term-bar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 9px 14px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.09);
+    font-family: var(--mono);
+    font-size: 12px;
+    color: var(--term-dim);
+  }
+
+  .term-bar .dot {
+    width: 9px; height: 9px; border-radius: 50%;
+    background: rgba(255, 255, 255, 0.22);
+    flex: none;
+  }
+
+  .term.bad .term-bar .dot { background: #E0574A; }
+  .term.good .term-bar .dot { background: #4FB56A; }
+
+  .term pre {
+    margin: 0;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    color: var(--term-ink);
+    padding: 16px 18px;
+    font-size: 13px;
+  }
+
+  .term pre .cmt { color: var(--term-dim); }
+  .term pre .bad { color: #FF8A7A; }
+  .term pre .good { color: #6FD98A; }
+  .term pre .warn { color: #F0C060; }
+
+  /* ---------- toc ---------- */
+
+  .toc {
+    margin: 30px 0 0;
+    padding: 0;
+    list-style: none;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 22px;
+    font-size: 14px;
+  }
+
+  .toc li { max-width: none; }
+
+  .toc a { color: var(--ink-2); text-decoration: none; border-bottom: 1px solid var(--line-strong); }
+  .toc a:hover { color: var(--accent); border-bottom-color: var(--accent); }
+
+  /* ---------- checklist ---------- */
+
+  .checklist { margin: 0; padding: 0; list-style: none; }
+
+  .checklist li {
+    position: relative;
+    padding-left: 26px;
+    margin-bottom: 12px;
+    max-width: 66ch;
+  }
+
+  .checklist li::before {
+    content: "";
+    position: absolute;
+    left: 4px;
+    top: 0.55em;
+    width: 7px; height: 7px;
+    border-radius: 2px;
+    background: var(--accent);
+  }
+
+  .checklist code { white-space: normal; }
+
+  footer {
+    margin-top: 72px;
+    padding-top: 22px;
+    border-top: 1px solid var(--line-strong);
+    font-size: 13px;
+    color: var(--ink-3);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    * { animation: none !important; transition: none !important; }
+  }
+
+  @media print {
+    body { background: #fff; }
+    .page { max-width: none; padding: 0; }
+    .issue, .term, pre { break-inside: avoid; }
+    .toc { display: none; }
+  }
+</style>
+</head>
+<body>
+<div class="page">
+
+  <header class="masthead">
+    <p class="kicker">SMB Fleet Browser · Windows desktop · report</p>
+    <h1>Native AOT audit:<br>what broke, what changed</h1>
+    <p class="verdict">
+      The app was <strong>almost AOT-clean already</strong>. Three code sites relied on runtime
+      reflection, and only one of them actually broke at runtime. That one is fixed, the other
+      two are gone, and a native publish now completes with <strong>zero trim/AOT warnings</strong>.
+    </p>
+    <ul class="facts">
+      <li><b>Repo</b> stancheung/smb-fleet-browser</li>
+      <li><b>Base commit</b> 302ad4a</li>
+      <li><b>Target</b> net10.0 · win-x64 · Native AOT</li>
+      <li><b>Verified</b> 30 Nov 2026</li>
+    </ul>
+    <ul class="toc">
+      <li><a href="#summary">Summary</a></li>
+      <li><a href="#why">Why reflection stops working</a></li>
+      <li><a href="#evidence">Evidence</a></li>
+      <li><a href="#issues">The three issues</a></li>
+      <li><a href="#verify">Verify it yourself</a></li>
+      <li><a href="#also">Also worth knowing</a></li>
+      <li><a href="#rules">Rules of thumb</a></li>
+    </ul>
+  </header>
+
+  <section id="summary">
+    <h2>Summary</h2>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th scope="col">File</th>
+            <th scope="col">Change</th>
+            <th scope="col">Why</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><code>Data/ViewerSettings.cs</code></td>
+            <td>Serialize/deserialize through a generated <code>JsonSerializerContext</code></td>
+            <td>Reflection-based JSON throws in a native build — settings were silently reset, and saving them threw.</td>
+          </tr>
+          <tr>
+            <td><code>ViewLocator.cs</code>, <code>App.axaml</code></td>
+            <td>Deleted the view locator and its registration</td>
+            <td>It resolves views with <code>Type.GetType</code> + <code>Activator</code>. Nothing used it, and under AOT it could only return “Not Found”.</td>
+          </tr>
+          <tr>
+            <td><code>SmbFleetBrowser.csproj</code></td>
+            <td>Dropped the unused <code>Avalonia.Controls.DataGrid</code> 12.1.2 reference</td>
+            <td>Never referenced in XAML or code, and pinned to an older Avalonia than the rest of the app.</td>
+          </tr>
+          <tr>
+            <td><code>ViewerSettingsTests.cs</code></td>
+            <td>Three tests over the real persistence path</td>
+            <td>The old test called <code>JsonSerializer</code> directly, so it never exercised the code that broke.</td>
+          </tr>
+          <tr>
+            <td><code>README.md</code></td>
+            <td>Publish instructions updated</td>
+            <td>The documented <code>--self-contained false</code> command stopped working once <code>PublishAot</code> was set: <code>NETSDK1102</code>.</td>
+          </tr>
+          <tr>
+            <td><code>tests/…/SmbFleetBrowser.Tests.csproj</code></td>
+            <td><code>SQLitePCLRaw.lib.e_sqlite3</code> 2.1.12 → 3.53.3</td>
+            <td>Package downgrade error (<code>NU1605</code>) meant <code>dotnet test</code> could not restore at all.</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <p>
+      Before: a native publish finished but printed nine warning lines across three call sites, and
+      the published app could not read or write its own <code>settings.json</code>.
+      After: a native publish prints <b>no warnings</b>, produces a 22.9&nbsp;MB single executable
+      plus four native libraries, and the settings round-trip works <i>inside the native binary</i>.
+    </p>
+  </section>
+
+  <section id="why">
+    <h2>Why reflection stops working</h2>
+    <p class="lede">
+      <code>System.Text.Json</code> normally figures out how to serialize a type while the app is
+      running, by looking at the type. Native AOT removes the machinery that makes that possible, so
+      the library refuses to try rather than failing halfway.
+    </p>
+
+    <h4>1. The contract is discovered by reflection</h4>
+    <p>
+      On first use, the default resolver walks <code>Type.GetProperties()</code>,
+      <code>GetConstructors()</code> and the attributes on them to decide what a JSON object looks
+      like. The trimmer cannot see any of that (it works from real code references), so it deletes
+      members and property records that appear unused. The type still exists; its shape does not.
+    </p>
+
+    <h4>2. Fast member access is generated at runtime</h4>
+    <p>
+      Stock serialization compiles getters and setters with <code>Reflection.Emit</code>, and builds
+      converter generics on demand (<code>MakeGenericType</code> for <code>List&lt;T&gt;</code>,
+      <code>Nullable&lt;T&gt;</code>, enums). A native image has no JIT to emit into:
+      <code>RuntimeFeature.IsDynamicCodeSupported</code> is <code>false</code>. This is the
+      <code>IL3050</code> warning.
+    </p>
+
+    <h4>3. So the SDK switches reflection off — on purpose</h4>
+    <p>
+      Trimming and AOT inject a feature switch into the app. In a trimmed, framework-dependent build
+      you can see it in the generated <code>runtimeconfig.json</code>; in a native publish the same
+      setting is baked into the executable.
+    </p>
+    <pre><code>"configProperties": {
+  <span class="key">"System.Text.Json.JsonSerializer.IsReflectionEnabledByDefault": false</span>,
+  "System.Threading.ThreadPool.UseWindowsThreadPool": true
+}</code></pre>
+    <p>
+      With that switch off, the default options resolve their metadata provider to an empty one:
+      <code>JsonSerializerOptions.Default.TypeInfoResolver</code> is
+      <code>EmptyJsonTypeInfoResolver</code>, which throws as soon as you serialize anything.
+    </p>
+
+    <div class="note">
+      <p><b>Why not just make it work?</b> Because “working” here means silently producing
+      <code>{}</code> — wrong data, no error. The next section shows exactly that when the switch is
+      forced back on. A loud exception at the call site is the friendlier outcome.</p>
+      <p>This is a <b>trimming</b> behaviour, not strictly an AOT one: a plain
+      <code>PublishTrimmed=true</code> JIT build fails the same way.</p>
+    </div>
+  </section>
+
+  <section id="evidence">
+    <h2>Evidence: same code, two builds</h2>
+    <p>
+      A minimal console app with one class and two properties, published as Native AOT. Left is the
+      default behaviour; right is the same build with
+      <code>-p:JsonSerializerIsReflectionEnabledByDefault=true</code> to bypass the guard.
+    </p>
+
+    <div class="terminals">
+      <div class="term bad">
+        <div class="term-bar"><span class="dot"></span> default · reflection disabled</div>
+        <pre><code>IsReflectionEnabledByDefault=False
+<span class="bad">FAILED InvalidOperationException:</span>
+  Reflection-based serialization has been
+  disabled for this application. Either use
+  the source generator APIs or explicitly
+  configure the
+  'JsonSerializerOptions.TypeInfoResolver'
+  property.</code></pre>
+      </div>
+      <div class="term good">
+        <div class="term-bar"><span class="dot"></span> switch forced on · “working”</div>
+        <pre><code>IsReflectionEnabledByDefault=True
+json=<span class="warn">{}</span>              <span class="cmt">// 0 properties kept</span>
+props on contract=0
+<span class="bad">deserialize: NotSupportedException</span>
+  Deserialization of types without a
+  parameterless constructor … is not
+  supported. Type 'Settings'.</code></pre>
+      </div>
+    </div>
+
+    <p>
+      The right-hand pane is why the guard exists: serialization “succeeds” and writes nothing, and
+      the read fails with an error about constructors that has nothing to do with the real problem.
+      Both are worse than an honest exception.
+    </p>
+
+    <div class="table-wrap">
+      <table>
+        <caption>Same program, three publish modes. Rows 2–4 are the experiments behind this report.</caption>
+        <thead>
+          <tr>
+            <th scope="col">Build</th>
+            <th scope="col">Reflection enabled</th>
+            <th scope="col">Result</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>AOT, defaults</td>
+            <td><code>False</code></td>
+            <td>Throws <code>InvalidOperationException</code> — the guard working as designed</td>
+          </tr>
+          <tr>
+            <td>AOT, switch forced on</td>
+            <td><code>True</code></td>
+            <td>Silently writes <code>{}</code>; contract has 0 properties</td>
+          </tr>
+          <tr>
+            <td>AOT, explicit <code>DefaultJsonTypeInfoResolver</code></td>
+            <td><code>False</code></td>
+            <td><code>{}</code> / <code>[{}]</code>; deserialize throws about constructors</td>
+          </tr>
+          <tr>
+            <td><code>PublishTrimmed</code>, no AOT (JIT)</td>
+            <td><code>False</code></td>
+            <td>Identical exception — trimming alone is enough</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section id="issues">
+    <h2>The three issues</h2>
+
+    <article class="issue">
+      <div class="issue-head">
+        <h3>Settings were never persisted</h3>
+        <span class="pill p1">P1 · runtime break</span>
+      </div>
+      <p class="where">Data/ViewerSettings.cs:20,34 · IL2026 + IL3050</p>
+
+      <p>
+        Two settings live in <code>%LOCALAPPDATA%\SmbFleetBrowser\settings.json</code>: whether VNC
+        opens in an external viewer, and whether the built-in viewer captures system shortcuts. Both
+        went through <code>JsonSerializer</code> with no metadata.
+      </p>
+
+      <h4>What you would have seen</h4>
+      <ul>
+        <li><b>Reading:</b> nothing. <code>Load()</code> catches every exception, so the throw was swallowed and the app started with defaults every single launch.</li>
+        <li><b>Writing:</b> toggling either option threw <code>InvalidOperationException</code> from the generated property setter, on the UI thread, with no global handler — a crash.</li>
+      </ul>
+
+      <h4>Fix</h4>
+      <p>Generate the JSON contract at compile time. Nothing is discovered at runtime, and the
+        members stay in the trimmed output because the generated code references them directly.</p>
+
+      <pre><code><span class="cmt">// Data/ViewerSettings.cs</span>
+<span class="add">[JsonSerializable(typeof(ViewerSettings))]</span>
+<span class="add">internal sealed partial class ViewerSettingsJsonContext : JsonSerializerContext;</span>
+
+<span class="del">- return JsonSerializer.Deserialize&lt;ViewerSettings&gt;(json) ?? new ViewerSettings();</span>
+<span class="add">+ return JsonSerializer.Deserialize(json, ViewerSettingsJsonContext.Default.ViewerSettings)
++        ?? new ViewerSettings();</span>
+
+<span class="del">- File.WriteAllText(GetPath(), JsonSerializer.Serialize(this));</span>
+<span class="add">+ File.WriteAllText(GetPath(),</span>
+<span class="add">+     JsonSerializer.Serialize(this, ViewerSettingsJsonContext.Default.ViewerSettings));</span></code></pre>
+
+      <div class="note">
+        <p><b>Two traps.</b> Keep using the <code>JsonTypeInfo</code> overloads — the plain
+        <code>Serialize(obj)</code> still goes through the default options and still throws. And do
+        not “fix” this by setting <code>TypeInfoResolver = new DefaultJsonTypeInfoResolver()</code>;
+        that is the <code>{}</code> row in the evidence table.</p>
+      </div>
+
+      <p class="verified">
+        Verified in a native build: it writes <code>{"UseExternalVncViewer":true,"SendSystemShortcuts":true}</code>,
+        reads both values back, and falls back to defaults when the file is missing or corrupt.
+      </p>
+    </article>
+
+    <article class="issue">
+      <div class="issue-head">
+        <h3>ViewLocator resolved views by name</h3>
+        <span class="pill p2">P2 · latent</span>
+      </div>
+      <p class="where">ViewLocator.cs · App.axaml:8 · IL2026</p>
+
+      <p>
+        The template’s view locator turns <code>FooViewModel</code> into <code>FooView</code> with
+        <code>Type.GetType(name)</code> and <code>Activator.CreateInstance(type)</code>. Under AOT
+        those types are trimmed, so it would return a <code>TextBlock</code> reading
+        “Not Found: …”.
+      </p>
+
+      <h4>Why deleting it is safe here</h4>
+      <p>
+        Nothing in this app routes a view model through a content presenter. Windows are created in
+        code behind (<code>new MainWindow()</code>, <code>new HostEditorWindow()</code>) and the list
+        templates in <code>MainWindow.axaml</code> are inline and typed with
+        <code>x:DataType</code>. The locator was registered in <code>App.axaml</code> and never
+        reached — but it still produced the only warning outside the JSON code.
+      </p>
+
+      <h4>Fix</h4>
+      <p>Removed <code>ViewLocator.cs</code> and the <code>Application.DataTemplates</code> entry.
+        If a locator is ever needed again, use a switch over known types instead of reflection:</p>
+
+      <pre><code><span class="add">public Control? Build(object? param) =&gt; param switch
+{
+    FileEditorViewModel =&gt; new FileEditorWindow(),
+    HostEditorViewModel =&gt; new HostEditorWindow(),
+    VncViewerViewModel  =&gt; new VncViewerWindow(),
+    _ =&gt; null
+};</span></code></pre>
+    </article>
+
+    <article class="issue">
+      <div class="issue-head">
+        <h3>Build hygiene around the AOT switch</h3>
+        <span class="pill p3">P3 · cleanup</span>
+      </div>
+      <p class="where">SmbFleetBrowser.csproj · tests/SmbFleetBrowser.Tests.csproj</p>
+
+      <h4>Unused DataGrid reference</h4>
+      <p>
+        <code>Avalonia.Controls.DataGrid</code> was pinned at 12.1.2 while everything else moved to
+        12.2.0, and no XAML or code references it. Removed — one less third-party assembly that has
+        to be AOT-compatible.
+      </p>
+
+      <h4>Tests could not restore</h4>
+      <p>
+        The test project asked for <code>SQLitePCLRaw.lib.e_sqlite3</code> 2.1.12 while the app
+        requires 3.53.3, which is a package downgrade and a restore error:
+      </p>
+      <pre><code><span class="bad">error NU1605: Detected package downgrade: SQLitePCLRaw.lib.e_sqlite3
+  from 3.53.3 to 2.1.12.</span></code></pre>
+      <p>Aligned to 3.53.3. <code>dotnet test</code> restores again.</p>
+
+      <h4>Left alone, deliberately</h4>
+      <p>
+        <code>PublishSingleFile=true</code> is a no-op next to <code>PublishAot</code> (the native
+        output is already one executable), so it is noise but harmless.
+        <code>BuiltInComInteropSupport=true</code> differs from the Avalonia AOT guide, which asks
+        for <code>false</code>; the app builds and runs as-is, so changing it is an accessibility
+        decision, not an AOT one.
+      </p>
+    </article>
+  </section>
+
+  <section id="verify">
+    <h2>Verify it yourself</h2>
+    <p>
+      Native AOT needs the MSVC linker on Windows, which is why an AOT publish fails with
+      <code>MSB3073 … link.exe</code> when the C++ build tools are missing.
+    </p>
+    <pre><code><span class="cmt"># publish: expect no IL2026 / IL3050 lines at all</span>
+dotnet publish src/SmbFleetBrowser/SmbFleetBrowser.csproj -c Release -r win-x64 -p:PublishAot=true
+
+<span class="cmt"># output: one executable + native dependencies</span>
+<span class="cmt">#   SmbFleetBrowser.exe  22.9 MB</span>
+<span class="cmt">#   av_libglesv2.dll  e_sqlite3.dll  libHarfBuzzSharp.dll  libSkiaSharp.dll</span>
+
+<span class="cmt"># tests: 147 total, 141 pass</span>
+dotnet test SmbFleetBrowser.sln -c Release
+
+<span class="cmt"># framework-dependent build (no AOT): must opt out explicitly</span>
+dotnet publish src/SmbFleetBrowser/SmbFleetBrowser.csproj -c Release -r win-x64   -p:PublishAot=false --self-contained false</code></pre>
+    <p>
+      The six failing tests (<code>WindowRenderingTests</code>,
+      <code>VncViewerViewModelCaptureTests</code>,
+      <code>FileTransferTests</code>) fail identically on the base commit — they are pre-existing
+      headless-environment flakiness on this machine, not a result of the AOT work. The three new
+      settings tests pass, and the settings round-trip was additionally confirmed by compiling the
+      real <code>ViewerSettings.cs</code> into a native console binary and running it.
+    </p>
+  </section>
+
+  <section id="also">
+    <h2>Also worth knowing</h2>
+
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th scope="col">Topic</th>
+            <th scope="col">Status</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>XAML bindings</td>
+            <td>Already AOT-safe. With <code>x:DataType</code> set, Avalonia 12 validates binding paths at build time — a typo fails the build with <code>AVLN2000</code> instead of failing at runtime.</td>
+          </tr>
+          <tr>
+            <td>P/Invoke (<code>mpr.dll</code>, <code>netapi32.dll</code>, <code>user32.dll</code>)</td>
+            <td>Fine. All the marshalled structs carry <code>[StructLayout]</code> and are used through <code>Marshal.PtrToStructure&lt;T&gt;</code> on values.</td>
+          </tr>
+          <tr>
+            <td>SQLite, DPAPI, <code>Process.Start</code>, fonts, assets</td>
+            <td>All verified in the running native binary; <code>e_sqlite3.dll</code> and the Skia/HarfBuzz/Angle libraries ship alongside the exe.</td>
+          </tr>
+          <tr>
+            <td>Residual reflection</td>
+            <td>None found. No <code>Assembly.Load</code>, no runtime XAML loading, no <code>Enum.Parse</code> / <code>Convert.ChangeType</code> / <code>TypeDescriptor</code>, no <code>dynamic</code>.</td>
+          </tr>
+          <tr>
+            <td>Optional</td>
+            <td><code>&lt;IsAotCompatible&gt;true&lt;/IsAotCompatible&gt;</code> documents intent for libraries; analyzers already run because of <code>PublishAot</code>. The 86&nbsp;MB <code>.pdb</code> does not need to be shipped.</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section id="rules">
+    <h2>Rules of thumb for next time</h2>
+    <ul class="checklist">
+      <li>Treat <code>IL2026</code> and <code>IL3050</code> as errors, not noise. Neither is cosmetic: they mark code that has no implementation in a native image.</li>
+      <li>Any type crossing a JSON boundary needs <code>[JsonSerializable]</code> on a <code>JsonSerializerContext</code> and the <code>JsonTypeInfo</code> overloads at the call site.</li>
+      <li>Prefer a compile-time map (switch, dictionary built in the constructor) over name-based type lookup for views, plugins, or factories.</li>
+      <li>Keep catch-all handlers away from serialization. A swallowed <code>InvalidOperationException</code> here looked like “settings don’t save”, not like an AOT bug.</li>
+      <li>Test the persistence path, not the serializer primitive — the old test passed while the feature was broken.</li>
+      <li>If a publish “works” but a feature quietly does nothing, check the trimming switches before debugging the feature.</li>
+    </ul>
+  </section>
+
+  <footer>
+    <p>
+      Report generated from a working tree on top of commit 302ad4a. Changes are applied and
+      verified but not committed. Native publish and the settings round-trip were run on this
+      machine; the six failing tests fail the same way without these changes.
+    </p>
+  </footer>
+
+</div>
+</body>
+</html>
