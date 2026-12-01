@@ -1,8 +1,8 @@
 using Avalonia.Controls;
-using Avalonia.Input;
-using Avalonia.Interactivity;
+using Avalonia.Media;
 using Avalonia.Threading;
-using SmbFleetBrowser.Services;
+using Exclr8.Terminal;
+using Exclr8.Terminal.Render;
 using SmbFleetBrowser.ViewModels;
 
 namespace SmbFleetBrowser.Views;
@@ -14,27 +14,35 @@ public partial class SshTerminalWindow : Window
     public SshTerminalWindow()
     {
         InitializeComponent();
+        Terminal.ColorScheme = new TerminalTheme
+        {
+            Background = Colors.Black,
+            Foreground = Color.FromRgb(0xCC, 0xCC, 0xCC),
+            Cursor = Color.FromRgb(0xCC, 0xCC, 0xCC)
+        };
+        Terminal.FontFamily = "Cascadia Mono, Consolas, DejaVu Sans Mono, monospace";
+        Terminal.FontSize = 14;
+        Terminal.PrepareForNewSession();
+        Terminal.Input += OnTerminalBytes;
+        Terminal.Output += OnTerminalBytes;
+        Terminal.Resized += OnTerminalResized;
+
         Opened += OnOpened;
         Closed += OnClosed;
         DataContextChanged += OnDataContextChanged;
-
-        // Tunnel before any child can swallow Enter / Ctrl+C / Ctrl+D (TextBox used to).
-        TerminalSurface.AddHandler(KeyDownEvent, OnTerminalKeyDown, RoutingStrategies.Tunnel);
-        TerminalSurface.AddHandler(TextInputEvent, OnTerminalTextInput, RoutingStrategies.Tunnel);
-        TerminalSurface.PointerPressed += OnTerminalPointerPressed;
     }
 
     private void OnDataContextChanged(object? sender, EventArgs e)
     {
         if (_vm is not null)
         {
-            _vm.RequestScrollToEnd -= ScrollToEnd;
+            _vm.RemoteOutput -= OnRemoteOutput;
         }
 
         _vm = DataContext as SshTerminalViewModel;
         if (_vm is not null)
         {
-            _vm.RequestScrollToEnd += ScrollToEnd;
+            _vm.RemoteOutput += OnRemoteOutput;
         }
     }
 
@@ -49,7 +57,7 @@ public partial class SshTerminalWindow : Window
             }
 
             await vm.ConnectCommand.ExecuteAsync(null);
-            TerminalSurface.Focus();
+            Terminal.Focus();
         }
         catch (Exception ex)
         {
@@ -62,77 +70,56 @@ public partial class SshTerminalWindow : Window
 
     private void OnClosed(object? sender, EventArgs e)
     {
+        Terminal.Input -= OnTerminalBytes;
+        Terminal.Output -= OnTerminalBytes;
+        Terminal.Resized -= OnTerminalResized;
+
         if (_vm is not null)
         {
-            _vm.RequestScrollToEnd -= ScrollToEnd;
+            _vm.RemoteOutput -= OnRemoteOutput;
             _vm.Dispose();
             _vm = null;
         }
     }
 
-    private void OnTerminalPointerPressed(object? sender, PointerPressedEventArgs e)
+    private void OnRemoteOutput(ReadOnlyMemory<byte> data)
     {
-        TerminalSurface.Focus();
+        if (data.IsEmpty)
+        {
+            return;
+        }
+
+        var copy = data.ToArray();
+        if (Dispatcher.UIThread.CheckAccess())
+        {
+            Terminal.Write(copy);
+        }
+        else
+        {
+            Dispatcher.UIThread.Post(() => Terminal.Write(copy));
+        }
     }
 
-    private void OnTerminalKeyDown(object? sender, KeyEventArgs e)
+    private void OnTerminalBytes(object? sender, ReadOnlyMemory<byte> data)
     {
-        if (DataContext is not SshTerminalViewModel vm || !vm.IsConnected)
+        if (_vm is null || data.IsEmpty)
         {
             return;
         }
 
-        var text = SshTerminalKeyMap.MapKey(e.Key, e.KeyModifiers);
-        if (text is null)
-        {
-            return;
-        }
-
-        e.Handled = true;
-        SendToShell(vm, text);
-    }
-
-    private void OnTerminalTextInput(object? sender, TextInputEventArgs e)
-    {
-        if (DataContext is not SshTerminalViewModel vm || !vm.IsConnected)
-        {
-            return;
-        }
-
-        var text = SshTerminalKeyMap.MapTextInput(e.Text);
-        if (text is null)
-        {
-            return;
-        }
-
-        e.Handled = true;
-        SendToShell(vm, text);
-    }
-
-    private static void SendToShell(SshTerminalViewModel vm, string text)
-    {
         try
         {
-            vm.SendInput(text);
+            _vm.SendRaw(data.Span);
         }
         catch (Exception ex)
         {
-            vm.StatusMessage = $"Send failed: {SshTerminalViewModel.FormatException(ex)}";
+            _vm.StatusMessage = $"Send failed: {SshTerminalViewModel.FormatException(ex)}";
         }
     }
 
-    private void ScrollToEnd()
+    private void OnTerminalResized(object? sender, (int, int) size)
     {
-        Dispatcher.UIThread.Post(() =>
-        {
-            try
-            {
-                OutputScroller.ScrollToEnd();
-            }
-            catch
-            {
-                // Window may already be closing.
-            }
-        }, DispatcherPriority.Background);
+        // Exclr8 reports the cell grid as (columns, rows).
+        _vm?.ResizeTerminal(size.Item1, size.Item2);
     }
 }

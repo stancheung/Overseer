@@ -1,5 +1,4 @@
 using System.Text;
-using System.Text.RegularExpressions;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Renci.SshNet;
@@ -9,20 +8,20 @@ using SmbFleetBrowser.Services;
 namespace SmbFleetBrowser.ViewModels;
 
 /// <summary>
-/// Interactive SSH shell for a fleet host. Output is shown as plain text with common
-/// ANSI escape sequences stripped so the window stays readable without a full VT emulator.
+/// Interactive SSH shell for a fleet host. Screen rendering is owned by the terminal
+/// control in the window (a real VT emulator). This type only owns the SSH session:
+/// raw PTY bytes in, raw keystroke bytes out, and window-size updates.
 /// Connection and I/O failures are caught and shown in-window — they must not take down the app.
 /// </summary>
 public partial class SshTerminalViewModel : ViewModelBase, IDisposable
 {
-    private static readonly Regex AnsiEscape = new(@"\x1B(?:[@-Z\\-_]|\[[0-?]*[ -/]*[@-~]|\][^\x07]*(?:\x07|\x1B\\))", RegexOptions.Compiled);
-
     private readonly HostRecord _host;
     private SshClient? _client;
     private ShellStream? _shell;
     private CancellationTokenSource? _readCts;
-    private readonly StringBuilder _buffer = new();
     private readonly object _sync = new();
+    private int _columns = 120;
+    private int _rows = 36;
 
     public SshTerminalViewModel(HostRecord host)
     {
@@ -34,8 +33,8 @@ public partial class SshTerminalViewModel : ViewModelBase, IDisposable
 
     public string HostLabel { get; }
 
-    [ObservableProperty]
-    private string _outputText = string.Empty;
+    /// <summary>Raw bytes from the remote PTY. The terminal emulator consumes these.</summary>
+    public event Action<ReadOnlyMemory<byte>>? RemoteOutput;
 
     [ObservableProperty]
     private string _statusMessage = "Connecting…";
@@ -45,8 +44,6 @@ public partial class SshTerminalViewModel : ViewModelBase, IDisposable
 
     [ObservableProperty]
     private bool _isBusy = true;
-
-    public event Action? RequestScrollToEnd;
 
     [RelayCommand]
     private async Task ConnectAsync()
@@ -69,8 +66,9 @@ public partial class SshTerminalViewModel : ViewModelBase, IDisposable
 
             IsConnected = true;
             IsBusy = false;
-            StatusMessage = "Connected. Type to interact with the remote shell.";
+            StatusMessage = "Connected.";
             StartReadLoop();
+            TryApplyWindowSize();
         }
         catch (Exception ex)
         {
@@ -92,7 +90,15 @@ public partial class SshTerminalViewModel : ViewModelBase, IDisposable
                 throw new IOException("SSH connected but the client reported it was not connected.");
             }
 
-            var shell = client.CreateShellStream("xterm-256color", 120, 36, 1024, 768, 8192);
+            int columns;
+            int rows;
+            lock (_sync)
+            {
+                columns = Math.Max(_columns, 20);
+                rows = Math.Max(_rows, 5);
+            }
+
+            var shell = client.CreateShellStream("xterm-256color", (uint)columns, (uint)rows, 0, 0, 8192);
             _client = client;
             _shell = shell;
         }
@@ -121,11 +127,10 @@ public partial class SshTerminalViewModel : ViewModelBase, IDisposable
             IsBusy = false;
             IsConnected = false;
             StatusMessage = $"SSH failed: {message}";
-            AppendOutput($"\n[Overseer] SSH failed: {message}\n");
+            EmitLocal($"\r\n[Overseer] SSH failed: {message}\r\n");
         }
         catch
         {
-            // Last-resort: status fields are enough; never let cleanup crash ConnectAsync.
             try
             {
                 IsBusy = false;
@@ -139,34 +144,83 @@ public partial class SshTerminalViewModel : ViewModelBase, IDisposable
         }
     }
 
-    public void SendInput(string text)
+    public void SendText(string text)
     {
-        if (_shell is null || !IsConnected || string.IsNullOrEmpty(text))
+        if (string.IsNullOrEmpty(text))
+        {
+            return;
+        }
+
+        SendRaw(Encoding.UTF8.GetBytes(text));
+    }
+
+    public void SendRaw(ReadOnlySpan<byte> data)
+    {
+        if (_shell is null || !IsConnected || data.IsEmpty)
         {
             return;
         }
 
         try
         {
-            // Write raw UTF-8 bytes so control chars (ETX/EOT/CR) are not mangled.
-            var bytes = Encoding.UTF8.GetBytes(text);
-            _shell.Write(bytes, 0, bytes.Length);
+            var copy = data.ToArray();
+            _shell.Write(copy, 0, copy.Length);
             _shell.Flush();
         }
         catch (Exception ex)
         {
             IsConnected = false;
             StatusMessage = $"Send failed: {FormatException(ex)}";
-            AppendOutput($"\n[Overseer] Send failed: {FormatException(ex)}\n");
+            EmitLocal($"\r\n[Overseer] Send failed: {FormatException(ex)}\r\n");
             DisconnectInternal();
         }
     }
 
-    public void Resize(uint columns, uint rows)
+    /// <summary>
+    /// Records the emulator's cell grid and tells the remote PTY (SIGWINCH / window-change).
+    /// Safe to call before the session exists; the size is applied once the shell is up.
+    /// </summary>
+    public void ResizeTerminal(int columns, int rows)
     {
-        // ShellStream is created with an initial size; many servers still work without a resize ioctl.
-        _ = columns;
-        _ = rows;
+        if (columns < 2 || rows < 2)
+        {
+            return;
+        }
+
+        lock (_sync)
+        {
+            _columns = columns;
+            _rows = rows;
+        }
+
+        TryApplyWindowSize();
+    }
+
+    private void TryApplyWindowSize()
+    {
+        ShellStream? shell;
+        int columns;
+        int rows;
+        lock (_sync)
+        {
+            shell = _shell;
+            columns = _columns;
+            rows = _rows;
+        }
+
+        if (shell is null)
+        {
+            return;
+        }
+
+        try
+        {
+            shell.ChangeWindowSize((uint)columns, (uint)rows, 0, 0);
+        }
+        catch
+        {
+            // Resize after disconnect is harmless.
+        }
     }
 
     [RelayCommand]
@@ -176,7 +230,7 @@ public partial class SshTerminalViewModel : ViewModelBase, IDisposable
         IsConnected = false;
         IsBusy = false;
         StatusMessage = "Disconnected.";
-        AppendOutput("\n[Overseer] Session closed.\n");
+        EmitLocal("\r\n[Overseer] Session closed.\r\n");
     }
 
     public void Dispose()
@@ -197,7 +251,7 @@ public partial class SshTerminalViewModel : ViewModelBase, IDisposable
 
         _ = Task.Run(async () =>
         {
-            var buffer = new byte[4096];
+            var buffer = new byte[8192];
             try
             {
                 while (!token.IsCancellationRequested)
@@ -218,7 +272,7 @@ public partial class SshTerminalViewModel : ViewModelBase, IDisposable
                     }
                     catch (Exception ex)
                     {
-                        AppendOutput($"\n[Overseer] Read ended: {FormatException(ex)}\n");
+                        EmitLocal($"\r\n[Overseer] Read ended: {FormatException(ex)}\r\n");
                         break;
                     }
 
@@ -228,8 +282,16 @@ public partial class SshTerminalViewModel : ViewModelBase, IDisposable
                         continue;
                     }
 
-                    var chunk = Encoding.UTF8.GetString(buffer, 0, read);
-                    AppendOutput(StripAnsi(chunk));
+                    var chunk = new byte[read];
+                    Buffer.BlockCopy(buffer, 0, chunk, 0, read);
+                    try
+                    {
+                        RemoteOutput?.Invoke(chunk);
+                    }
+                    catch
+                    {
+                        // The window may be closing.
+                    }
                 }
             }
             catch (OperationCanceledException)
@@ -238,7 +300,7 @@ public partial class SshTerminalViewModel : ViewModelBase, IDisposable
             }
             catch (Exception ex)
             {
-                AppendOutput($"\n[Overseer] Read ended: {FormatException(ex)}\n");
+                EmitLocal($"\r\n[Overseer] Read ended: {FormatException(ex)}\r\n");
             }
             finally
             {
@@ -254,52 +316,17 @@ public partial class SshTerminalViewModel : ViewModelBase, IDisposable
         }, token);
     }
 
-    private void AppendOutput(string text)
+    private void EmitLocal(string text)
     {
-        string snapshot;
-        lock (_sync)
-        {
-            _buffer.Append(text);
-            if (_buffer.Length > 400_000)
-            {
-                _buffer.Remove(0, _buffer.Length - 300_000);
-            }
-
-            snapshot = _buffer.ToString();
-        }
-
-        void Apply()
-        {
-            OutputText = snapshot;
-            RequestScrollToEnd?.Invoke();
-        }
-
         try
         {
-            if (Avalonia.Threading.Dispatcher.UIThread.CheckAccess())
-            {
-                Apply();
-            }
-            else
-            {
-                Avalonia.Threading.Dispatcher.UIThread.Post(Apply);
-            }
+            RemoteOutput?.Invoke(Encoding.UTF8.GetBytes(text));
         }
         catch
         {
-            // Headless tests / teardown may have no dispatcher — still keep the buffer.
-            try
-            {
-                Apply();
-            }
-            catch
-            {
-                // ignore
-            }
+            // No terminal attached, or it is already gone.
         }
     }
-
-    private static string StripAnsi(string text) => AnsiEscape.Replace(text, string.Empty);
 
     internal static string FormatException(Exception ex)
     {

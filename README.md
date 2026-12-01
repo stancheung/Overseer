@@ -48,7 +48,7 @@ The solution **builds on Linux** (including `-r win-x64`) for CI and cloud agent
 
 Each host can carry an SSH port (default **22**), optional SSH username/password overrides, and an optional SFTP start path. Empty SSH credential fields reuse the SMB username and password.
 
-- **Open SSH** opens a non-modal terminal window (SSH.NET shell stream). Common ANSI escapes are stripped for readability; this is not a full Motty-style VT emulator.
+- **Open SSH** opens a non-modal terminal window (SSH.NET shell stream plus an embedded VT emulator). Backspace, `clear` / `cls`, colors, and the alternate screen are interpreted locally; keystrokes are sent to the remote PTY.
 - **SFTP** supports list, upload (files/folders), download, delete (recursive folders), and the same text editor used for SMB (encoding preserved, 2 MB limit).
 
 ### Remote desktop (VNC)

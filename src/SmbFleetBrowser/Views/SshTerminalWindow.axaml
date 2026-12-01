@@ -1,6 +1,7 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:vm="using:SmbFleetBrowser.ViewModels"
+        xmlns:term="using:Exclr8.Terminal"
         xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
         mc:Ignorable="d"
@@ -32,37 +33,11 @@
             </Grid>
         </Border>
 
-        <!--
-          Focusable surface (not a TextBox): Avalonia TextBox consumes Enter / Ctrl+C / Ctrl+D
-          on the bubble path, so the old Window.KeyDown handler never saw them.
-          Keys are captured here with Tunnel handlers in code-behind.
-        -->
-        <Border Name="TerminalSurface"
-                Grid.Row="1"
-                Background="#000000"
-                Margin="0"
-                BorderThickness="0"
-                Focusable="True"
-                IsTabStop="True"
-                Cursor="IBeam">
-            <ScrollViewer Name="OutputScroller"
-                          HorizontalScrollBarVisibility="Auto"
-                          VerticalScrollBarVisibility="Auto"
-                          Background="#000000">
-                <TextBlock Name="OutputBlock"
-                           Text="{Binding OutputText}"
-                           Background="#000000"
-                           Foreground="#CCCCCC"
-                           FontFamily="Cascadia Mono, Consolas, DejaVu Sans Mono, monospace"
-                           FontSize="13"
-                           TextWrapping="NoWrap"
-                           Padding="12,10" />
-            </ScrollViewer>
-        </Border>
+        <term:TerminalControl Name="Terminal" Grid.Row="1" />
 
         <Border Grid.Row="2" Background="#000000" BorderBrush="#222222" BorderThickness="0,1,0,0"
                 Padding="14,8">
-            <TextBlock Text="Click the terminal and type. Enter, Ctrl+C, and Ctrl+D are sent to the remote shell."
+            <TextBlock Text="Terminal keys go straight to the remote shell, including Backspace, Enter, Ctrl+C, and Ctrl+D."
                        FontSize="11" Foreground="#666666" TextWrapping="Wrap" />
         </Border>
     </Grid>
