@@ -288,13 +288,25 @@ public partial class MainWindow : Window
 
     private Task ShowSshTerminalAsync(HostRecord record)
     {
-        // Non-modal: keep the fleet browser usable while an SSH session is open.
-        var terminal = new SshTerminalWindow
+        try
         {
-            DataContext = new SshTerminalViewModel(record)
-        };
+            // Non-modal: keep the fleet browser usable while an SSH session is open.
+            // Connection failures are handled inside the terminal window; opening must not throw.
+            var terminal = new SshTerminalWindow
+            {
+                DataContext = new SshTerminalViewModel(record)
+            };
 
-        terminal.Show(this);
+            terminal.Show(this);
+        }
+        catch (Exception ex)
+        {
+            if (DataContext is MainViewModel vm)
+            {
+                vm.StatusMessage = $"SSH failed: {SshTerminalViewModel.FormatException(ex)}";
+            }
+        }
+
         return Task.CompletedTask;
     }
 }

@@ -1177,7 +1177,14 @@ public partial class MainViewModel : ViewModelBase
             return;
         }
 
-        await RequestSshTerminal(record);
+        try
+        {
+            await RequestSshTerminal(record);
+        }
+        catch (Exception ex)
+        {
+            StatusMessage = $"SSH failed: {SshTerminalViewModel.FormatException(ex)}";
+        }
     }
 
     private void LaunchExternalVncViewer(HostRecord record)

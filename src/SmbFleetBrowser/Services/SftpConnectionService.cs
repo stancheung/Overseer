@@ -37,11 +37,15 @@ public sealed class SftpConnectionService : ISftpConnectionService, IDisposable
     {
         DisconnectInternal();
 
-        var client = new SftpClient(host.IpAddress, host.EffectiveSshPort, host.EffectiveSshUsername, host.EffectiveSshPassword);
+        var client = SshSessionFactory.CreateSftpClient(host);
         try
         {
-            client.ConnectionInfo.Timeout = TimeSpan.FromSeconds(15);
             client.Connect();
+            if (!client.IsConnected)
+            {
+                throw new IOException("SFTP connected but the client reported it was not connected.");
+            }
+
             _client = client;
             _host = host;
 
@@ -52,7 +56,15 @@ public sealed class SftpConnectionService : ISftpConnectionService, IDisposable
         }
         catch
         {
-            client.Dispose();
+            try
+            {
+                client.Dispose();
+            }
+            catch
+            {
+                // ignore dispose races after a failed handshake
+            }
+
             DisconnectInternal();
             throw;
         }

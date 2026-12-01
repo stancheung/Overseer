@@ -34,10 +34,23 @@ public partial class SshTerminalWindow : Window
 
     private async void OnOpened(object? sender, EventArgs e)
     {
-        if (DataContext is SshTerminalViewModel vm)
+        // async void: every failure path must be caught or Avalonia can terminate the process.
+        try
         {
+            if (DataContext is not SshTerminalViewModel vm)
+            {
+                return;
+            }
+
             await vm.ConnectCommand.ExecuteAsync(null);
             OutputBox.Focus();
+        }
+        catch (Exception ex)
+        {
+            if (DataContext is SshTerminalViewModel vm)
+            {
+                vm.StatusMessage = $"SSH failed: {SshTerminalViewModel.FormatException(ex)}";
+            }
         }
     }
 
@@ -65,15 +78,29 @@ public partial class SshTerminalWindow : Window
         }
 
         e.Handled = true;
-        vm.SendInput(text);
+        try
+        {
+            vm.SendInput(text);
+        }
+        catch (Exception ex)
+        {
+            vm.StatusMessage = $"Send failed: {SshTerminalViewModel.FormatException(ex)}";
+        }
     }
 
     private void ScrollToEnd()
     {
         Dispatcher.UIThread.Post(() =>
         {
-            OutputScroller.ScrollToEnd();
-            OutputBox.CaretIndex = OutputBox.Text?.Length ?? 0;
+            try
+            {
+                OutputScroller.ScrollToEnd();
+                OutputBox.CaretIndex = OutputBox.Text?.Length ?? 0;
+            }
+            catch
+            {
+                // Window may already be closing.
+            }
         }, DispatcherPriority.Background);
     }
 

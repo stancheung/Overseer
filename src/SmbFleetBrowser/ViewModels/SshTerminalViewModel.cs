@@ -11,6 +11,7 @@ namespace SmbFleetBrowser.ViewModels;
 /// <summary>
 /// Interactive SSH shell for a fleet host. Output is shown as plain text with common
 /// ANSI escape sequences stripped so the window stays readable without a full VT emulator.
+/// Connection and I/O failures are caught and shown in-window — they must not take down the app.
 /// </summary>
 public partial class SshTerminalViewModel : ViewModelBase, IDisposable
 {
@@ -51,6 +52,7 @@ public partial class SshTerminalViewModel : ViewModelBase, IDisposable
     private async Task ConnectAsync()
     {
         IsBusy = true;
+        IsConnected = false;
         StatusMessage = $"Connecting to {_host.IpAddress}:{_host.EffectiveSshPort}…";
 
         try
@@ -59,17 +61,11 @@ public partial class SshTerminalViewModel : ViewModelBase, IDisposable
                 .ConfigureAwait(true);
             if (!reachable)
             {
-                throw new IOException($"{_host.IpAddress} is down. TCP port {_host.EffectiveSshPort} did not respond.");
+                FailConnection($"{_host.IpAddress} is down. TCP port {_host.EffectiveSshPort} did not respond.");
+                return;
             }
 
-            await Task.Run(() =>
-            {
-                var client = SshSessionFactory.CreateClient(_host);
-                client.Connect();
-                var shell = client.CreateShellStream("xterm-256color", 120, 36, 1024, 768, 8192);
-                _client = client;
-                _shell = shell;
-            }).ConfigureAwait(true);
+            await Task.Run(ConnectCore).ConfigureAwait(true);
 
             IsConnected = true;
             IsBusy = false;
@@ -78,11 +74,68 @@ public partial class SshTerminalViewModel : ViewModelBase, IDisposable
         }
         catch (Exception ex)
         {
+            // Never rethrow — RelayCommand / async void window open must not crash the process.
+            FailConnection(FormatException(ex));
+        }
+    }
+
+    private void ConnectCore()
+    {
+        DisconnectInternal();
+
+        var client = SshSessionFactory.CreateClient(_host);
+        try
+        {
+            client.Connect();
+            if (!client.IsConnected)
+            {
+                throw new IOException("SSH connected but the client reported it was not connected.");
+            }
+
+            var shell = client.CreateShellStream("xterm-256color", 120, 36, 1024, 768, 8192);
+            _client = client;
+            _shell = shell;
+        }
+        catch
+        {
+            try
+            {
+                client.Dispose();
+            }
+            catch
+            {
+                // ignore dispose races after a failed handshake
+            }
+
+            _client = null;
+            _shell = null;
+            throw;
+        }
+    }
+
+    private void FailConnection(string message)
+    {
+        try
+        {
             DisconnectInternal();
             IsBusy = false;
             IsConnected = false;
-            StatusMessage = $"SSH failed: {ex.Message}";
-            AppendOutput($"\n[Overseer] {ex.Message}\n");
+            StatusMessage = $"SSH failed: {message}";
+            AppendOutput($"\n[Overseer] SSH failed: {message}\n");
+        }
+        catch
+        {
+            // Last-resort: status fields are enough; never let cleanup crash ConnectAsync.
+            try
+            {
+                IsBusy = false;
+                IsConnected = false;
+                StatusMessage = $"SSH failed: {message}";
+            }
+            catch
+            {
+                // ignore
+            }
         }
     }
 
@@ -100,14 +153,16 @@ public partial class SshTerminalViewModel : ViewModelBase, IDisposable
         }
         catch (Exception ex)
         {
-            StatusMessage = $"Send failed: {ex.Message}";
+            IsConnected = false;
+            StatusMessage = $"Send failed: {FormatException(ex)}";
+            AppendOutput($"\n[Overseer] Send failed: {FormatException(ex)}\n");
+            DisconnectInternal();
         }
     }
 
     public void Resize(uint columns, uint rows)
     {
         // ShellStream is created with an initial size; many servers still work without a resize ioctl.
-        // Keep the method for future PTY resize wiring without changing the public window API.
         _ = columns;
         _ = rows;
     }
@@ -143,9 +198,28 @@ public partial class SshTerminalViewModel : ViewModelBase, IDisposable
             var buffer = new byte[4096];
             try
             {
-                while (!token.IsCancellationRequested && shell.CanRead)
+                while (!token.IsCancellationRequested)
                 {
-                    var read = await shell.ReadAsync(buffer.AsMemory(0, buffer.Length), token).ConfigureAwait(false);
+                    int read;
+                    try
+                    {
+                        if (!shell.CanRead)
+                        {
+                            break;
+                        }
+
+                        read = await shell.ReadAsync(buffer.AsMemory(0, buffer.Length), token).ConfigureAwait(false);
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        throw;
+                    }
+                    catch (Exception ex)
+                    {
+                        AppendOutput($"\n[Overseer] Read ended: {FormatException(ex)}\n");
+                        break;
+                    }
+
                     if (read <= 0)
                     {
                         await Task.Delay(20, token).ConfigureAwait(false);
@@ -162,7 +236,7 @@ public partial class SshTerminalViewModel : ViewModelBase, IDisposable
             }
             catch (Exception ex)
             {
-                AppendOutput($"\n[Overseer] Read ended: {ex.Message}\n");
+                AppendOutput($"\n[Overseer] Read ended: {FormatException(ex)}\n");
             }
             finally
             {
@@ -180,6 +254,7 @@ public partial class SshTerminalViewModel : ViewModelBase, IDisposable
 
     private void AppendOutput(string text)
     {
+        string snapshot;
         lock (_sync)
         {
             _buffer.Append(text);
@@ -188,16 +263,58 @@ public partial class SshTerminalViewModel : ViewModelBase, IDisposable
                 _buffer.Remove(0, _buffer.Length - 300_000);
             }
 
-            var snapshot = _buffer.ToString();
-            Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+            snapshot = _buffer.ToString();
+        }
+
+        void Apply()
+        {
+            OutputText = snapshot;
+            RequestScrollToEnd?.Invoke();
+        }
+
+        try
+        {
+            if (Avalonia.Threading.Dispatcher.UIThread.CheckAccess())
             {
-                OutputText = snapshot;
-                RequestScrollToEnd?.Invoke();
-            });
+                Apply();
+            }
+            else
+            {
+                Avalonia.Threading.Dispatcher.UIThread.Post(Apply);
+            }
+        }
+        catch
+        {
+            // Headless tests / teardown may have no dispatcher — still keep the buffer.
+            try
+            {
+                Apply();
+            }
+            catch
+            {
+                // ignore
+            }
         }
     }
 
     private static string StripAnsi(string text) => AnsiEscape.Replace(text, string.Empty);
+
+    internal static string FormatException(Exception ex)
+    {
+        if (ex is AggregateException aggregate)
+        {
+            var inner = aggregate.Flatten().InnerExceptions.FirstOrDefault() ?? aggregate;
+            return string.IsNullOrWhiteSpace(inner.Message) ? inner.GetType().Name : inner.Message;
+        }
+
+        var current = ex;
+        while (current.InnerException is not null && string.IsNullOrWhiteSpace(current.Message))
+        {
+            current = current.InnerException;
+        }
+
+        return string.IsNullOrWhiteSpace(current.Message) ? current.GetType().Name : current.Message;
+    }
 
     private void DisconnectInternal()
     {
@@ -210,7 +327,15 @@ public partial class SshTerminalViewModel : ViewModelBase, IDisposable
             // ignore
         }
 
-        _readCts?.Dispose();
+        try
+        {
+            _readCts?.Dispose();
+        }
+        catch
+        {
+            // ignore
+        }
+
         _readCts = null;
 
         try
@@ -236,7 +361,15 @@ public partial class SshTerminalViewModel : ViewModelBase, IDisposable
             // ignore
         }
 
-        _client?.Dispose();
+        try
+        {
+            _client?.Dispose();
+        }
+        catch
+        {
+            // ignore
+        }
+
         _client = null;
     }
 }
