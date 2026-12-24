@@ -59,9 +59,22 @@ public sealed class FleetProbeRunner : IFleetProbeRunner
     {
         return await Task.Run(() =>
         {
+            cancellationToken.ThrowIfCancellationRequested();
             using var client = SshSessionFactory.CreateClient(host);
+            using var cancel = cancellationToken.Register(() =>
+            {
+                try
+                {
+                    client.Disconnect();
+                }
+                catch
+                {
+                    // Closing the monitor should abort the probe; a disconnect race is fine.
+                }
+            });
             client.ConnectionInfo.Timeout = TimeSpan.FromSeconds(settings.TimeoutSec);
             client.Connect();
+            cancellationToken.ThrowIfCancellationRequested();
             using var command = client.CreateCommand(ProbeCommand);
             command.CommandTimeout = TimeSpan.FromSeconds(Math.Max(settings.TimeoutSec + 90, 90));
             var async = command.BeginExecute();
@@ -74,6 +87,7 @@ public sealed class FleetProbeRunner : IFleetProbeRunner
 
             cancellationToken.ThrowIfCancellationRequested();
             command.EndExecute(async);
+            cancellationToken.ThrowIfCancellationRequested();
             return ParseOutput(command.Result, command.Error, host.IpAddress);
         }, cancellationToken).ConfigureAwait(false);
     }
@@ -95,6 +109,21 @@ public sealed class FleetProbeRunner : IFleetProbeRunner
         {
             throw new InvalidOperationException("Could not start the local PowerShell probe.");
         }
+
+        await using var cancel = cancellationToken.Register(() =>
+        {
+            try
+            {
+                if (!process.HasExited)
+                {
+                    process.Kill(entireProcessTree: true);
+                }
+            }
+            catch
+            {
+                // The process may already have exited.
+            }
+        });
 
         await process.StandardInput.WriteAsync(Script.Value.AsMemory(), cancellationToken).ConfigureAwait(false);
         process.StandardInput.Close();

@@ -9,6 +9,8 @@ namespace Overseer.Views;
 
 public partial class MainWindow : Window
 {
+    private FleetMonitorWindow? _fleetMonitor;
+
     public MainWindow()
     {
         InitializeComponent();
@@ -294,10 +296,24 @@ public partial class MainWindow : Window
             return Task.CompletedTask;
         }
 
+        if (_fleetMonitor is { } open)
+        {
+            open.Activate();
+            return Task.CompletedTask;
+        }
+
         var monitor = new FleetMonitorWindow
         {
             DataContext = vm.CreateFleetMonitor()
         };
+        monitor.Closed += (_, _) =>
+        {
+            if (ReferenceEquals(_fleetMonitor, monitor))
+            {
+                _fleetMonitor = null;
+            }
+        };
+        _fleetMonitor = monitor;
         monitor.Show(this);
         return Task.CompletedTask;
     }

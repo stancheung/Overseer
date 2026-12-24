@@ -69,6 +69,27 @@ public sealed class FleetSettings
 
     public static FleetSettings Defaults() => new();
 
+    public FleetSettings Clone() => new()
+    {
+        WarnPct = WarnPct,
+        CritPct = CritPct,
+        RisePctPerHour = RisePctPerHour,
+        TimeoutSec = TimeoutSec,
+        Throttle = Throttle,
+        KeepDays = KeepDays,
+        LocalMode = LocalMode,
+        ScheduleSeconds = ScheduleSeconds,
+        StoreSeconds = StoreSeconds,
+        Alert = new FleetAlertSettings
+        {
+            Enabled = Alert.Enabled,
+            RepeatHours = Alert.RepeatHours,
+            TelegramChat = Alert.TelegramChat,
+            WebhookUrl = Alert.WebhookUrl,
+            TelegramBotBlob = Alert.TelegramBotBlob
+        }
+    };
+
     public void SanitizeOrDefault()
     {
         try

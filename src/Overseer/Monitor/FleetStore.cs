@@ -192,12 +192,13 @@ public sealed class FleetStore : IDisposable
     {
         using var connection = Open();
         using var command = connection.CreateCommand();
-        command.CommandText = "DELETE FROM samples WHERE sampled_at < datetime('now', $age);";
-        command.Parameters.AddWithValue("$age", $"-{keepDays} days");
+        var cutoff = DateTimeOffset.UtcNow.AddDays(-keepDays).ToString("O");
+        command.CommandText = "DELETE FROM samples WHERE sampled_at < $cutoff;";
+        command.Parameters.AddWithValue("$cutoff", cutoff);
         var n = command.ExecuteNonQuery();
         using var runs = connection.CreateCommand();
-        runs.CommandText = "DELETE FROM poll_runs WHERE started_at < datetime('now', $age);";
-        runs.Parameters.AddWithValue("$age", $"-{keepDays} days");
+        runs.CommandText = "DELETE FROM poll_runs WHERE started_at < $cutoff;";
+        runs.Parameters.AddWithValue("$cutoff", cutoff);
         runs.ExecuteNonQuery();
         return n;
     }

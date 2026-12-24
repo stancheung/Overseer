@@ -1,7 +1,9 @@
 using System.Text;
+using System.Globalization;
 using Overseer.Models;
 using Overseer.Monitor;
 using Overseer.Services;
+using Overseer.ViewModels;
 using Xunit;
 
 namespace Overseer.Tests;
@@ -511,5 +513,91 @@ public class FleetMonitorTests
 
         public Task<byte[]?> FetchLhmAsync(string host, bool local, CancellationToken cancellationToken) =>
             Task.FromResult<byte[]?>(null);
+    }
+
+    [Fact]
+    public void Rejected_threshold_save_leaves_the_live_clone_source_unchanged()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"overseer-monitor-{Guid.NewGuid():N}.json");
+        try
+        {
+            var live = FleetSettings.Defaults();
+            live.Save(path);
+            var next = live.Clone();
+            next.WarnPct = 95;
+            next.CritPct = 90;
+            Assert.Throws<InvalidOperationException>(() => next.Save(path));
+            Assert.Equal(80, live.WarnPct);
+            Assert.Equal(90, live.CritPct);
+            var loaded = FleetSettings.Load(path);
+            Assert.Equal(80, loaded.WarnPct);
+            Assert.Equal(90, loaded.CritPct);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Fact]
+    public void Settings_numbers_parse_invariantly_and_accept_a_decimal_comma()
+    {
+        var previous = CultureInfo.CurrentCulture;
+        try
+        {
+            CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("de-DE");
+            Assert.Equal(2.5, FleetMonitorViewModel.ParseDouble("2.5", 0));
+            Assert.Equal(2.5, FleetMonitorViewModel.ParseDouble("2,5", 0));
+            CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("fr-FR");
+            Assert.Equal(2.5, FleetMonitorViewModel.ParseDouble("2.5", 0));
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = previous;
+        }
+    }
+
+    [Fact]
+    public void Display_stamps_use_local_time()
+    {
+        var utc = new DateTimeOffset(2026, 12, 23, 15, 4, 5, TimeSpan.Zero);
+        var local = utc.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss");
+        Assert.Equal(local, FleetFormat.Stamp(utc.ToString("O")));
+    }
+
+    [Fact]
+    public void Retention_drops_samples_older_than_keep_days()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"overseer-monitor-{Guid.NewGuid():N}.db");
+        try
+        {
+            using var store = new FleetStore(path);
+            store.InsertSample(new FleetSample
+            {
+                Address = "10.0.0.7",
+                Label = "Old",
+                SampledAt = DateTimeOffset.UtcNow.AddDays(-30).AddHours(-2).ToString("O"),
+                Ok = true,
+                CommitMb = 1000,
+                LimitMb = 2000,
+                CommitPct = 50
+            });
+            store.InsertSample(new FleetSample
+            {
+                Address = "10.0.0.7",
+                Label = "New",
+                SampledAt = DateTimeOffset.UtcNow.AddHours(-1).ToString("O"),
+                Ok = true,
+                CommitMb = 1000,
+                LimitMb = 2000,
+                CommitPct = 50
+            });
+            Assert.Equal(1, store.Prune(30));
+            Assert.Equal(1, store.CountSamples());
+        }
+        finally
+        {
+            File.Delete(path);
+        }
     }
 }

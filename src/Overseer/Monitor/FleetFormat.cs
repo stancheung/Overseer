@@ -76,6 +76,16 @@ internal static class FleetFormat
 
     public static string Rate(double perHour) => $"{perHour:+0.0;-0.0;0}%/h";
 
+    public static string Stamp(string at)
+    {
+        if (!DateTimeOffset.TryParse(at, out var t))
+        {
+            return string.IsNullOrEmpty(at) ? Dash : at;
+        }
+
+        return t.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss");
+    }
+
     public static string Ago(string at)
     {
         if (!DateTimeOffset.TryParse(at, out var t))

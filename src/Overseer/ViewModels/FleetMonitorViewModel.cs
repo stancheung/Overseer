@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using System.Globalization;
 using Avalonia.Media;
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
@@ -37,12 +38,12 @@ public partial class FleetMonitorViewModel : ViewModelBase, IDisposable
         _scheduler.StartLoop();
         _log.Info("startup", "fleet monitor ready; polling stays stopped until Start");
         LoadSettingsFields();
-        RefreshBoard();
+        RefreshBoardSafe();
         RefreshLogs();
         _refresh = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
         _refresh.Tick += (_, _) =>
         {
-            RefreshBoard();
+            RefreshBoardSafe();
             RefreshLogs();
         };
         _refresh.Start();
@@ -132,7 +133,7 @@ public partial class FleetMonitorViewModel : ViewModelBase, IDisposable
     [RelayCommand]
     private void StartPoll()
     {
-        if (!int.TryParse(IntervalText, out var seconds))
+        if (!int.TryParse(IntervalText, NumberStyles.Integer, CultureInfo.InvariantCulture, out var seconds))
         {
             seconds = _settings.ScheduleSeconds;
         }
@@ -142,7 +143,7 @@ public partial class FleetMonitorViewModel : ViewModelBase, IDisposable
         PollMessageIsError = _scheduler.StartBlockedReason() is not null && !_scheduler.Polling;
         _settings = FleetSettings.Load();
         IntervalText = _settings.ScheduleSeconds.ToString();
-        RefreshBoard();
+        RefreshBoardSafe();
     }
 
     [RelayCommand]
@@ -150,13 +151,13 @@ public partial class FleetMonitorViewModel : ViewModelBase, IDisposable
     {
         PollMessage = _scheduler.StopPolling();
         PollMessageIsError = false;
-        RefreshBoard();
+        RefreshBoardSafe();
     }
 
     [RelayCommand]
     private void ApplyInterval()
     {
-        if (!int.TryParse(IntervalText, out var seconds))
+        if (!int.TryParse(IntervalText, NumberStyles.Integer, CultureInfo.InvariantCulture, out var seconds))
         {
             PollMessage = "Interval must be a number of seconds.";
             PollMessageIsError = true;
@@ -174,14 +175,16 @@ public partial class FleetMonitorViewModel : ViewModelBase, IDisposable
     {
         try
         {
-            _settings.WarnPct = ParseDouble(WarnPct, _settings.WarnPct);
-            _settings.CritPct = ParseDouble(CritPct, _settings.CritPct);
-            _settings.RisePctPerHour = ParseDouble(RisePct, _settings.RisePctPerHour);
-            _settings.TimeoutSec = ParseInt(TimeoutSec, _settings.TimeoutSec);
-            _settings.Throttle = ParseInt(Throttle, _settings.Throttle);
-            _settings.KeepDays = ParseInt(KeepDays, _settings.KeepDays);
-            _settings.LocalMode = LocalMode;
-            _settings.Save();
+            var next = _settings.Clone();
+            next.WarnPct = ParseDouble(WarnPct, next.WarnPct);
+            next.CritPct = ParseDouble(CritPct, next.CritPct);
+            next.RisePctPerHour = ParseDouble(RisePct, next.RisePctPerHour);
+            next.TimeoutSec = ParseInt(TimeoutSec, next.TimeoutSec);
+            next.Throttle = ParseInt(Throttle, next.Throttle);
+            next.KeepDays = ParseInt(KeepDays, next.KeepDays);
+            next.LocalMode = LocalMode;
+            next.Save();
+            _settings = next;
             SettingsMessage = "Thresholds saved.";
             SettingsMessageIsError = false;
             _log.Info("config", "thresholds saved");
@@ -198,8 +201,10 @@ public partial class FleetMonitorViewModel : ViewModelBase, IDisposable
     {
         try
         {
-            _settings.StoreSeconds = ParseInt(StoreSeconds, _settings.StoreSeconds);
-            _settings.Save();
+            var next = _settings.Clone();
+            next.StoreSeconds = ParseInt(StoreSeconds, next.StoreSeconds);
+            next.Save();
+            _settings = next;
             SettingsMessage = $"Storage saved. History is written every {FleetFormat.Interval(_settings.StoreSeconds)}.";
             SettingsMessageIsError = false;
             StoreSeconds = _settings.StoreSeconds.ToString();
@@ -217,17 +222,19 @@ public partial class FleetMonitorViewModel : ViewModelBase, IDisposable
     {
         try
         {
-            _settings.Alert.Enabled = AlertEnabled;
-            _settings.Alert.TelegramChat = TelegramChat.Trim();
-            _settings.Alert.WebhookUrl = WebhookUrl.Trim();
-            _settings.Alert.RepeatHours = ParseInt(RepeatHours, _settings.Alert.RepeatHours);
+            var next = _settings.Clone();
+            next.Alert.Enabled = AlertEnabled;
+            next.Alert.TelegramChat = TelegramChat.Trim();
+            next.Alert.WebhookUrl = WebhookUrl.Trim();
+            next.Alert.RepeatHours = ParseInt(RepeatHours, next.Alert.RepeatHours);
             if (!string.IsNullOrEmpty(TelegramToken))
             {
-                _settings.SetTelegramToken(_protector, TelegramToken);
+                next.SetTelegramToken(_protector, TelegramToken);
             }
 
-            _settings.ValidateAlerts(_settings.HasTelegramToken);
-            _settings.Save();
+            next.ValidateAlerts(next.HasTelegramToken);
+            next.Save();
+            _settings = next;
             TelegramToken = "";
             TelegramPlaceholder = _settings.HasTelegramToken ? "set — type to replace" : "not set";
             SettingsMessage = "Alerts saved.";
@@ -244,11 +251,13 @@ public partial class FleetMonitorViewModel : ViewModelBase, IDisposable
     [RelayCommand]
     private void RemoveTelegramToken()
     {
-        _settings.ClearTelegramToken();
         try
         {
-            _settings.ValidateAlerts(false);
-            _settings.Save();
+            var next = _settings.Clone();
+            next.ClearTelegramToken();
+            next.ValidateAlerts(false);
+            next.Save();
+            _settings = next;
             TelegramPlaceholder = "not set";
             SettingsMessage = "Telegram token removed.";
             SettingsMessageIsError = false;
@@ -314,9 +323,22 @@ public partial class FleetMonitorViewModel : ViewModelBase, IDisposable
     {
         Dispatcher.UIThread.Post(() =>
         {
-            RefreshBoard();
+            RefreshBoardSafe();
             RefreshLogs();
         });
+    }
+
+    private void RefreshBoardSafe()
+    {
+        try
+        {
+            RefreshBoard();
+        }
+        catch (Exception ex)
+        {
+            _log.Error("ui", $"board refresh failed: {ex.Message}");
+            HistorySummary = ex.Message;
+        }
     }
 
     private void RefreshBoard()
@@ -381,7 +403,7 @@ public partial class FleetMonitorViewModel : ViewModelBase, IDisposable
         }
 
         var oldest = _store.OldestSample();
-        HistorySummary += $" · history from {(string.IsNullOrEmpty(oldest) ? "—" : oldest)} · {_store.CountSamples()} samples";
+        HistorySummary += $" · history from {(string.IsNullOrEmpty(oldest) ? "—" : FleetFormat.Stamp(oldest))} · {_store.CountSamples()} samples";
         if (SelectedRow is not null)
         {
             LoadDetail(SelectedRow.Address);
@@ -396,12 +418,27 @@ public partial class FleetMonitorViewModel : ViewModelBase, IDisposable
             return;
         }
 
-        var detail = _store.HostDetail(address);
+        HostDetail detail;
+        try
+        {
+            detail = _store.HostDetail(address);
+        }
+        catch (Exception ex)
+        {
+            _log.Error("ui", $"host detail failed: {ex.Message}");
+            HasDetail = true;
+            DetailOk = false;
+            DetailTitle = address;
+            DetailSubtitle = ex.Message;
+            DetailError = ex.Message;
+            return;
+        }
+
         HasDetail = true;
         DetailOk = detail.Ok;
         DetailTitle = string.IsNullOrEmpty(detail.Host) ? detail.Address : $"{detail.Address} · {detail.Host}";
         DetailSubtitle = detail.Ok
-            ? $"{detail.OsName} · sampled {detail.At}"
+            ? $"{detail.OsName} · sampled {FleetFormat.Stamp(detail.At)}"
             : (string.IsNullOrEmpty(detail.Error) ? "This host has not answered a probe yet." : detail.Error);
         DetailError = detail.Ok ? "" : DetailSubtitle;
         DetailChips = detail.Ok
@@ -454,10 +491,17 @@ public partial class FleetMonitorViewModel : ViewModelBase, IDisposable
 
     private void RefreshLogs()
     {
-        LogLines.Clear();
-        foreach (var line in _log.Tail(200, LogLevel))
+        try
         {
-            LogLines.Add(new LogLineViewModel(line));
+            LogLines.Clear();
+            foreach (var line in _log.Tail(200, LogLevel))
+            {
+                LogLines.Add(new LogLineViewModel(line));
+            }
+        }
+        catch (Exception ex)
+        {
+            _log.Error("ui", $"log refresh failed: {ex.Message}");
         }
     }
 
@@ -480,11 +524,35 @@ public partial class FleetMonitorViewModel : ViewModelBase, IDisposable
         TelegramToken = "";
     }
 
-    private static double ParseDouble(string text, double fallback) =>
-        double.TryParse(text, out var v) ? v : fallback;
+    internal static double ParseDouble(string text, double fallback)
+    {
+        if (TryParseDouble(text, out var value))
+        {
+            return value;
+        }
+
+        return fallback;
+    }
+
+    internal static bool TryParseDouble(string text, out double value)
+    {
+        text = text.Trim();
+        if (double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out value))
+        {
+            return true;
+        }
+
+        if (text.Contains(',') && !text.Contains('.'))
+        {
+            return double.TryParse(text.Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out value);
+        }
+
+        value = 0;
+        return false;
+    }
 
     private static int ParseInt(string text, int fallback) =>
-        int.TryParse(text, out var v) ? v : fallback;
+        int.TryParse(text.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var v) ? v : fallback;
 }
 
 public sealed class FleetBoardRowViewModel
