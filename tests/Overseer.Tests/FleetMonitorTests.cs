@@ -631,6 +631,46 @@ public class FleetMonitorTests
     }
 
     [Fact]
+    public async Task Cancelled_ssh_probe_returns_while_the_handshake_is_waiting_for_a_banner()
+    {
+        var listener = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+        listener.Start();
+        System.Net.Sockets.TcpClient? accepted = null;
+        var accept = Task.Run(async () => accepted = await listener.AcceptTcpClientAsync());
+        try
+        {
+            var port = ((System.Net.IPEndPoint)listener.LocalEndpoint).Port;
+            var host = new HostRecord
+            {
+                IpAddress = "127.0.0.1",
+                Username = "user",
+                Password = "pw",
+                SharePath = "",
+                DisplayName = "Banner",
+                SshPort = port
+            };
+            var settings = FleetSettings.Defaults();
+            settings.TimeoutSec = 20;
+            var runner = new FleetProbeRunner();
+            using var cts = new CancellationTokenSource();
+            var probe = runner.ProbeAsync(host, settings, cts.Token);
+            await accept.WaitAsync(TimeSpan.FromSeconds(5));
+            await Task.Delay(200);
+            var started = DateTime.UtcNow;
+            cts.Cancel();
+            var finished = await Task.WhenAny(probe, Task.Delay(TimeSpan.FromSeconds(3)));
+            Assert.Same(probe, finished);
+            Assert.True(DateTime.UtcNow - started < TimeSpan.FromSeconds(2));
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => probe);
+        }
+        finally
+        {
+            accepted?.Dispose();
+            listener.Stop();
+        }
+    }
+
+    [Fact]
     public async Task Cancelled_poll_writes_neither_samples_nor_alert_state()
     {
         var dir = Path.Combine(Path.GetTempPath(), $"overseer-monitor-{Guid.NewGuid():N}");

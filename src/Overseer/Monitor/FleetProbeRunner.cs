@@ -57,28 +57,37 @@ public sealed class FleetProbeRunner : IFleetProbeRunner
 
     private static async Task<ProbePayload> RunSshAsync(HostRecord host, FleetSettings settings, CancellationToken cancellationToken)
     {
-        return await Task.Run(() =>
+        cancellationToken.ThrowIfCancellationRequested();
+        using var client = SshSessionFactory.CreateClient(host);
+        SshCommand? command = null;
+        using var cancel = cancellationToken.Register(() =>
         {
-            cancellationToken.ThrowIfCancellationRequested();
-            using var client = SshSessionFactory.CreateClient(host);
-            SshCommand? command = null;
-            using var cancel = cancellationToken.Register(() =>
-            {
-                try
-                {
-                    // EndExecute ignores a disconnect, so drop the session and let the waiter observe the token.
-                    client.Disconnect();
-                }
-                catch
-                {
-                    // Closing the monitor should abort the probe; a disconnect race is fine.
-                }
-            });
             try
             {
-                client.ConnectionInfo.Timeout = TimeSpan.FromSeconds(settings.TimeoutSec);
-                client.Connect();
-                cancellationToken.ThrowIfCancellationRequested();
+                client.Disconnect();
+            }
+            catch
+            {
+                // Closing the monitor should abort the probe; a disconnect race is fine.
+            }
+
+            try
+            {
+                // Connect() ignores Disconnect during the handshake, so dispose to close the socket.
+                client.Dispose();
+            }
+            catch
+            {
+                // Dispose after a cancelled connect is best-effort.
+            }
+        });
+        try
+        {
+            client.ConnectionInfo.Timeout = TimeSpan.FromSeconds(settings.TimeoutSec);
+            await client.ConnectAsync(cancellationToken).ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
+            return await Task.Run(() =>
+            {
                 command = client.CreateCommand(ProbeCommand);
                 command.CommandTimeout = TimeSpan.FromSeconds(Math.Max(settings.TimeoutSec + 90, 90));
                 var async = command.BeginExecute();
@@ -93,16 +102,16 @@ public sealed class FleetProbeRunner : IFleetProbeRunner
                 command.EndExecute(async);
                 cancellationToken.ThrowIfCancellationRequested();
                 return ParseOutput(command.Result, command.Error, host.IpAddress);
-            }
-            catch (Exception) when (cancellationToken.IsCancellationRequested)
-            {
-                throw new OperationCanceledException(cancellationToken);
-            }
-            finally
-            {
-                command?.Dispose();
-            }
-        }, cancellationToken).ConfigureAwait(false);
+            }, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception) when (cancellationToken.IsCancellationRequested)
+        {
+            throw new OperationCanceledException(cancellationToken);
+        }
+        finally
+        {
+            command?.Dispose();
+        }
     }
 
     private static void WaitForExecute(IAsyncResult async, CancellationToken cancellationToken)
