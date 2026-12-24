@@ -9,6 +9,8 @@ namespace Overseer.Views;
 
 public partial class MainWindow : Window
 {
+    private FleetMonitorWindow? _fleetMonitor;
+
     public MainWindow()
     {
         InitializeComponent();
@@ -32,6 +34,7 @@ public partial class MainWindow : Window
         vm.RequestFileEditor += ShowFileEditorAsync;
         vm.RequestVncViewer += ShowVncViewerAsync;
         vm.RequestSshTerminal += ShowSshTerminalAsync;
+        vm.RequestFleetMonitor += ShowFleetMonitorAsync;
         vm.RequestClearHostSelection += ClearHostSelection;
         vm.RequestClearFileSelection += ClearFileListSelection;
         _ = vm.RefreshAllCommand.ExecuteAsync(null);
@@ -283,6 +286,40 @@ public partial class MainWindow : Window
         };
 
         viewer.Show(this);
+        return Task.CompletedTask;
+    }
+
+    private Task ShowFleetMonitorAsync()
+    {
+        if (DataContext is not MainViewModel vm)
+        {
+            return Task.CompletedTask;
+        }
+
+        if (_fleetMonitor is { } open)
+        {
+            if (open.WindowState == WindowState.Minimized)
+            {
+                open.WindowState = WindowState.Normal;
+            }
+
+            open.Activate();
+            return Task.CompletedTask;
+        }
+
+        var monitor = new FleetMonitorWindow
+        {
+            DataContext = vm.CreateFleetMonitor()
+        };
+        monitor.Closed += (_, _) =>
+        {
+            if (ReferenceEquals(_fleetMonitor, monitor))
+            {
+                _fleetMonitor = null;
+            }
+        };
+        _fleetMonitor = monitor;
+        monitor.Show(this);
         return Task.CompletedTask;
     }
 

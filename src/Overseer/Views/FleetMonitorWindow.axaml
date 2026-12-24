@@ -1,0 +1,287 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:Overseer.ViewModels"
+        xmlns:views="using:Overseer.Views"
+        xmlns:mon="using:Overseer.Monitor"
+        xmlns:conv="using:Avalonia.Data.Converters"
+        x:Class="Overseer.Views.FleetMonitorWindow"
+        x:DataType="vm:FleetMonitorViewModel"
+        Icon="/Assets/avalonia-logo.ico"
+        Title="Fleet monitor"
+        Width="1280"
+        Height="820"
+        MinWidth="1040"
+        MinHeight="640"
+        Background="{DynamicResource BgWindow}">
+
+    <Grid RowDefinitions="Auto,*">
+        <Border Grid.Row="0" Background="{DynamicResource BgCard}" BorderBrush="{DynamicResource Line}"
+                BorderThickness="0,0,0,1" Padding="20,12">
+            <Grid ColumnDefinitions="*,Auto">
+                <StackPanel Spacing="2">
+                    <TextBlock Text="Fleet monitor" Classes="title" />
+                    <TextBlock Text="{Binding PollStatus}" Classes="secondary" />
+                </StackPanel>
+                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                    <TextBlock Text="Every" VerticalAlignment="Center" Foreground="{DynamicResource Text2}" FontSize="12" />
+                    <TextBox Text="{Binding IntervalText}" Width="72" />
+                    <TextBlock Text="s" VerticalAlignment="Center" Foreground="{DynamicResource Text3}" />
+                    <Button Content="Apply" Command="{Binding ApplyIntervalCommand}" IsVisible="{Binding IsPolling}" />
+                    <Button Classes="accent" Content="Start poll" Command="{Binding StartPollCommand}" IsVisible="{Binding CanStart}" />
+                    <Button Classes="danger" Content="Stop poll" Command="{Binding StopPollCommand}" IsVisible="{Binding CanStop}" />
+                </StackPanel>
+            </Grid>
+        </Border>
+
+        <TabControl Grid.Row="1" Margin="16,12,16,16">
+            <TabItem Header="Board">
+                <Grid RowDefinitions="Auto,Auto,Auto,*">
+                    <TextBlock Grid.Row="0" Text="{Binding PollMessage}" Margin="0,8,0,0"
+                               Foreground="{Binding PollMessageIsError, Converter={x:Static views:BoolToBrushConverter.ErrorOrSecondary}}"
+                               TextWrapping="Wrap" />
+                    <TextBlock Grid.Row="1" Text="{Binding HistorySummary}" Classes="caption" Margin="0,4,0,8" />
+
+                    <WrapPanel Grid.Row="2" Margin="0,0,0,10">
+                        <Border Classes="kpi"><StackPanel><TextBlock Text="{Binding CriticalCount}" FontSize="20" FontWeight="SemiBold" Foreground="{DynamicResource Critical}" /><TextBlock Text="Critical" Classes="caption" /></StackPanel></Border>
+                        <Border Classes="kpi"><StackPanel><TextBlock Text="{Binding WatchCount}" FontSize="20" FontWeight="SemiBold" Foreground="{DynamicResource Warn}" /><TextBlock Text="Watch" Classes="caption" /></StackPanel></Border>
+                        <Border Classes="kpi"><StackPanel><TextBlock Text="{Binding OkCount}" FontSize="20" FontWeight="SemiBold" Foreground="{DynamicResource Success}" /><TextBlock Text="OK" Classes="caption" /></StackPanel></Border>
+                        <Border Classes="kpi"><StackPanel><TextBlock Text="{Binding RisingCount}" FontSize="20" FontWeight="SemiBold" Foreground="{DynamicResource Accent}" /><TextBlock Text="Rising" Classes="caption" /></StackPanel></Border>
+                        <Border Classes="kpi"><StackPanel><TextBlock Text="{Binding UnreachableCount}" FontSize="20" FontWeight="SemiBold" /><TextBlock Text="Unreachable" Classes="caption" /></StackPanel></Border>
+                        <Border Classes="kpi"><StackPanel><TextBlock Text="{Binding CpuSummary}" FontSize="16" FontWeight="SemiBold" /><TextBlock Text="CPU avg" Classes="caption" /></StackPanel></Border>
+                        <Border Classes="kpi"><StackPanel><TextBlock Text="{Binding CommitSummary}" FontSize="16" FontWeight="SemiBold" /><TextBlock Text="Commit avg" Classes="caption" /></StackPanel></Border>
+                        <Border Classes="kpi"><StackPanel><TextBlock Text="{Binding RamSummary}" FontSize="16" FontWeight="SemiBold" /><TextBlock Text="RAM avg" Classes="caption" /></StackPanel></Border>
+                        <Border Classes="kpi"><StackPanel><TextBlock Text="{Binding DiskSummary}" FontSize="16" FontWeight="SemiBold" /><TextBlock Text="Fullest disk" Classes="caption" /></StackPanel></Border>
+                        <Border Classes="kpi"><StackPanel><TextBlock Text="{Binding TempSummary}" FontSize="16" FontWeight="SemiBold" /><TextBlock Text="Hottest" Classes="caption" /></StackPanel></Border>
+                        <Border Classes="kpi"><StackPanel><TextBlock Text="{Binding NetSummary}" FontSize="13" FontWeight="SemiBold" /><TextBlock Text="Network" Classes="caption" /></StackPanel></Border>
+                    </WrapPanel>
+
+                    <Grid Grid.Row="3" ColumnDefinitions="*,8,420">
+                        <Border Background="{DynamicResource BgCard}" BorderBrush="{DynamicResource Line}" BorderThickness="1" CornerRadius="8">
+                            <DockPanel>
+                                <Grid DockPanel.Dock="Top" ColumnDefinitions="140,90,70,110,80,80,70,90,60,70,70" Margin="10,8">
+                                    <TextBlock Text="Host" Classes="caption" />
+                                    <TextBlock Grid.Column="1" Text="State" Classes="caption" />
+                                    <TextBlock Grid.Column="2" Text="CPU" Classes="caption" />
+                                    <TextBlock Grid.Column="3" Text="Commit" Classes="caption" />
+                                    <TextBlock Grid.Column="4" Text="RAM" Classes="caption" />
+                                    <TextBlock Grid.Column="5" Text="Disk" Classes="caption" />
+                                    <TextBlock Grid.Column="6" Text="Temp" Classes="caption" />
+                                    <TextBlock Grid.Column="7" Text="Network" Classes="caption" />
+                                    <TextBlock Grid.Column="8" Text="Pool" Classes="caption" />
+                                    <TextBlock Grid.Column="9" Text="Trend" Classes="caption" />
+                                    <TextBlock Grid.Column="10" Text="Sampled" Classes="caption" />
+                                </Grid>
+                                <ListBox ItemsSource="{Binding Rows}" SelectedItem="{Binding SelectedRow}" Margin="4">
+                                    <ListBox.ItemTemplate>
+                                        <DataTemplate x:DataType="vm:FleetBoardRowViewModel">
+                                            <Grid ColumnDefinitions="140,90,70,110,80,80,70,90,60,70,70">
+                                                <StackPanel>
+                                                    <TextBlock Text="{Binding Label}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                                                    <TextBlock Text="{Binding Subtitle}" Classes="caption" TextTrimming="CharacterEllipsis" />
+                                                    <TextBlock Text="{Binding Error}" FontSize="11" Foreground="{DynamicResource Critical}" TextTrimming="CharacterEllipsis" />
+                                                </StackPanel>
+                                                <Border Grid.Column="1" Background="{Binding VerdictBackground}" CornerRadius="10" Padding="8,2" HorizontalAlignment="Left" VerticalAlignment="Center">
+                                                    <TextBlock Text="{Binding Verdict}" FontSize="11" FontWeight="SemiBold" Foreground="{Binding VerdictBrush}" />
+                                                </Border>
+                                                <TextBlock Grid.Column="2" Text="{Binding Cpu}" VerticalAlignment="Center" />
+                                                <StackPanel Grid.Column="3" VerticalAlignment="Center">
+                                                    <TextBlock Text="{Binding Commit}" FontWeight="SemiBold" />
+                                                    <TextBlock Text="{Binding CommitSub}" Classes="caption" />
+                                                </StackPanel>
+                                                <StackPanel Grid.Column="4" VerticalAlignment="Center">
+                                                    <TextBlock Text="{Binding Ram}" />
+                                                    <TextBlock Text="{Binding RamSub}" Classes="caption" />
+                                                </StackPanel>
+                                                <StackPanel Grid.Column="5" VerticalAlignment="Center">
+                                                    <TextBlock Text="{Binding Disk}" />
+                                                    <TextBlock Text="{Binding DiskSub}" Classes="caption" TextTrimming="CharacterEllipsis" />
+                                                </StackPanel>
+                                                <StackPanel Grid.Column="6" VerticalAlignment="Center">
+                                                    <TextBlock Text="{Binding Temp}" />
+                                                    <TextBlock Text="{Binding TempSub}" Classes="caption" TextTrimming="CharacterEllipsis" />
+                                                </StackPanel>
+                                                <TextBlock Grid.Column="7" Text="{Binding Network}" FontFamily="Cascadia Mono, Consolas, monospace" FontSize="11" VerticalAlignment="Center" />
+                                                <TextBlock Grid.Column="8" Text="{Binding Pool}" VerticalAlignment="Center" />
+                                                <TextBlock Grid.Column="9" Text="{Binding Trend}" VerticalAlignment="Center" Foreground="{DynamicResource Accent}" />
+                                                <TextBlock Grid.Column="10" Text="{Binding Sampled}" Classes="caption" VerticalAlignment="Center" />
+                                            </Grid>
+                                        </DataTemplate>
+                                    </ListBox.ItemTemplate>
+                                </ListBox>
+                            </DockPanel>
+                        </Border>
+
+                        <Border Grid.Column="2" Background="{DynamicResource BgCard}" BorderBrush="{DynamicResource Line}"
+                                BorderThickness="1" CornerRadius="8" Padding="12" IsVisible="{Binding HasDetail}">
+                            <ScrollViewer>
+                                <StackPanel Spacing="10">
+                                    <TextBlock Text="{Binding DetailTitle}" FontWeight="SemiBold" FontSize="15" />
+                                    <TextBlock Text="{Binding DetailSubtitle}" Classes="caption" TextWrapping="Wrap" />
+                                    <TextBlock Text="{Binding DetailChips}" FontSize="12" Foreground="{DynamicResource Text2}" TextWrapping="Wrap" />
+                                    <TextBlock Text="{Binding DetailError}" Foreground="{DynamicResource Critical}" TextWrapping="Wrap" IsVisible="{Binding !DetailOk}" />
+
+                                    <Grid ColumnDefinitions="*,*" RowDefinitions="Auto,Auto,Auto" IsVisible="{Binding DetailOk}">
+                                        <Border Classes="metric">
+                                            <StackPanel>
+                                                <DockPanel><TextBlock Text="Commit" /><TextBlock Text="{Binding CommitNow}" FontWeight="SemiBold" HorizontalAlignment="Right" /></DockPanel>
+                                                <views:SparklineControl Height="44" Spark="{Binding CommitSpark}" Stroke="#C42B1C" Fill="#22C42B1C" />
+                                                <TextBlock Text="{Binding CommitFoot}" Classes="caption" TextWrapping="Wrap" />
+                                            </StackPanel>
+                                        </Border>
+                                        <Border Grid.Column="1" Classes="metric">
+                                            <StackPanel>
+                                                <DockPanel><TextBlock Text="RAM in use" /><TextBlock Text="{Binding RamNow}" FontWeight="SemiBold" HorizontalAlignment="Right" /></DockPanel>
+                                                <views:SparklineControl Height="44" Spark="{Binding RamSpark}" />
+                                                <TextBlock Text="{Binding RamFoot}" Classes="caption" TextWrapping="Wrap" />
+                                            </StackPanel>
+                                        </Border>
+                                        <Border Grid.Row="1" Classes="metric">
+                                            <StackPanel>
+                                                <DockPanel><TextBlock Text="CPU" /><TextBlock Text="{Binding CpuNow}" FontWeight="SemiBold" HorizontalAlignment="Right" /></DockPanel>
+                                                <views:SparklineControl Height="44" Spark="{Binding CpuSpark}" />
+                                                <TextBlock Text="{Binding CpuFoot}" Classes="caption" />
+                                            </StackPanel>
+                                        </Border>
+                                        <Border Grid.Row="1" Grid.Column="1" Classes="metric">
+                                            <StackPanel>
+                                                <DockPanel><TextBlock Text="Disk" /><TextBlock Text="{Binding DiskNow}" FontWeight="SemiBold" HorizontalAlignment="Right" /></DockPanel>
+                                                <views:SparklineControl Height="44" Spark="{Binding DiskSpark}" Stroke="#9D5D00" Fill="#229D5D00" />
+                                                <TextBlock Text="{Binding DiskFoot}" Classes="caption" />
+                                            </StackPanel>
+                                        </Border>
+                                        <Border Grid.Row="2" Classes="metric">
+                                            <StackPanel>
+                                                <DockPanel><TextBlock Text="Temp" /><TextBlock Text="{Binding TempNow}" FontWeight="SemiBold" HorizontalAlignment="Right" /></DockPanel>
+                                                <views:SparklineControl Height="44" Spark="{Binding TempSpark}" Stroke="#B45309" Fill="#22B45309" />
+                                                <TextBlock Text="{Binding TempFoot}" Classes="caption" />
+                                            </StackPanel>
+                                        </Border>
+                                        <Border Grid.Row="2" Grid.Column="1" Classes="metric">
+                                            <StackPanel>
+                                                <DockPanel><TextBlock Text="Network" /><TextBlock Text="{Binding NetNow}" FontWeight="SemiBold" HorizontalAlignment="Right" /></DockPanel>
+                                                <views:SparklineControl Height="44" Spark="{Binding NetSpark}" Stroke="#0F7B0F" Fill="#220F7B0F" />
+                                                <TextBlock Text="{Binding NetFoot}" Classes="caption" />
+                                            </StackPanel>
+                                        </Border>
+                                    </Grid>
+
+                                    <TextBlock Text="Temps" FontWeight="SemiBold" />
+                                    <ItemsControl ItemsSource="{Binding DetailTemps}">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate x:DataType="mon:TempStat">
+                                                <DockPanel>
+                                                    <TextBlock Text="{Binding KindLabel}" Width="48" Classes="caption" />
+                                                    <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
+                                                    <TextBlock DockPanel.Dock="Right" Text="{Binding TempC, StringFormat={}{0:0}°C}" />
+                                                </DockPanel>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                    <TextBlock Text="No temperature data." Classes="caption" IsVisible="{Binding DetailTemps.Count, Converter={x:Static views:CountToVisibleConverter.Zero}}" />
+
+                                    <TextBlock Text="Processes" FontWeight="SemiBold" />
+                                    <StackPanel Orientation="Horizontal" Spacing="6">
+                                        <Button Classes="link" Content="CPU" Command="{Binding SortProcessesCommand}" CommandParameter="cpu" />
+                                        <Button Classes="link" Content="RAM" Command="{Binding SortProcessesCommand}" CommandParameter="ram" />
+                                        <Button Classes="link" Content="Commit" Command="{Binding SortProcessesCommand}" CommandParameter="commit" />
+                                        <Button Classes="link" Content="I/O" Command="{Binding SortProcessesCommand}" CommandParameter="io" />
+                                    </StackPanel>
+                                    <ItemsControl ItemsSource="{Binding TopProcesses}">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate x:DataType="vm:TopProcViewModel">
+                                                <Grid ColumnDefinitions="24,*,40,50,50,54,60">
+                                                    <TextBlock Text="{Binding Rank}" Classes="caption" />
+                                                    <TextBlock Grid.Column="1" Text="{Binding Name}" TextTrimming="CharacterEllipsis" FontFamily="Cascadia Mono, Consolas, monospace" FontSize="11" />
+                                                    <TextBlock Grid.Column="2" Text="{Binding Pid}" FontSize="11" />
+                                                    <TextBlock Grid.Column="3" Text="{Binding Cpu}" FontSize="11" />
+                                                    <TextBlock Grid.Column="4" Text="{Binding Ram}" FontSize="11" />
+                                                    <TextBlock Grid.Column="5" Text="{Binding Commit}" FontSize="11" />
+                                                    <TextBlock Grid.Column="6" Text="{Binding Io}" FontSize="11" />
+                                                </Grid>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </StackPanel>
+                            </ScrollViewer>
+                        </Border>
+                    </Grid>
+                </Grid>
+            </TabItem>
+
+            <TabItem Header="Settings">
+                <ScrollViewer>
+                    <StackPanel Spacing="14" Margin="4,12,4,12" MaxWidth="760" HorizontalAlignment="Left">
+                        <TextBlock Text="{Binding HostCatalogSummary}" TextWrapping="Wrap" Classes="secondary" />
+                        <TextBlock Text="{Binding SettingsMessage}" TextWrapping="Wrap"
+                                   Foreground="{Binding SettingsMessageIsError, Converter={x:Static views:BoolToBrushConverter.ErrorOrSecondary}}" />
+
+                        <Border Classes="panel">
+                            <StackPanel Spacing="8">
+                                <TextBlock Text="Thresholds" FontWeight="SemiBold" FontSize="15" />
+                                <TextBlock Text="Warn must sit below critical. Verdicts and alerts use commit charge; RAM is shown beside it." Classes="caption" TextWrapping="Wrap" />
+                                <Grid ColumnDefinitions="*,*" ColumnSpacing="12">
+                                    <StackPanel Spacing="4"><TextBlock Text="Warn %" Classes="caption" /><TextBox Text="{Binding WarnPct}" /></StackPanel>
+                                    <StackPanel Grid.Column="1" Spacing="4"><TextBlock Text="Critical %" Classes="caption" /><TextBox Text="{Binding CritPct}" /></StackPanel>
+                                </Grid>
+                                <StackPanel Spacing="4"><TextBlock Text="Flag rising above (% per hour)" Classes="caption" /><TextBox Text="{Binding RisePct}" /></StackPanel>
+                                <Grid ColumnDefinitions="*,*" ColumnSpacing="12">
+                                    <StackPanel Spacing="4"><TextBlock Text="SSH timeout (s)" Classes="caption" /><TextBox Text="{Binding TimeoutSec}" /></StackPanel>
+                                    <StackPanel Grid.Column="1" Spacing="4"><TextBlock Text="Parallel hosts" Classes="caption" /><TextBox Text="{Binding Throttle}" /></StackPanel>
+                                </Grid>
+                                <StackPanel Spacing="4"><TextBlock Text="Keep history (days)" Classes="caption" /><TextBox Text="{Binding KeepDays}" /></StackPanel>
+                                <CheckBox Content="Local mode — poll this machine, no SSH" IsChecked="{Binding LocalMode}" />
+                                <Button Classes="accent" Content="Save thresholds" Command="{Binding SaveThresholdsCommand}" HorizontalAlignment="Left" />
+                            </StackPanel>
+                        </Border>
+
+                        <Border Classes="panel">
+                            <StackPanel Spacing="8">
+                                <TextBlock Text="Storage" FontWeight="SemiBold" FontSize="15" />
+                                <TextBlock Text="Every poll refreshes the live board. A history sample is written only on this interval (default 5 minutes)." Classes="caption" TextWrapping="Wrap" />
+                                <StackPanel Spacing="4"><TextBlock Text="Store a history sample every (seconds)" Classes="caption" /><TextBox Text="{Binding StoreSeconds}" /></StackPanel>
+                                <Button Classes="accent" Content="Save storage" Command="{Binding SaveStorageCommand}" HorizontalAlignment="Left" />
+                            </StackPanel>
+                        </Border>
+
+                        <Border Classes="panel">
+                            <StackPanel Spacing="8">
+                                <TextBlock Text="Alerts" FontWeight="SemiBold" FontSize="15" />
+                                <TextBlock Text="Change-based Telegram and/or webhook. The bot token is stored with DPAPI and never shown again." Classes="caption" TextWrapping="Wrap" />
+                                <CheckBox Content="Send alerts" IsChecked="{Binding AlertEnabled}" />
+                                <StackPanel Spacing="4"><TextBlock Text="Telegram bot token" Classes="caption" /><TextBox Text="{Binding TelegramToken}" PasswordChar="•" PlaceholderText="{Binding TelegramPlaceholder}" /></StackPanel>
+                                <StackPanel Spacing="4"><TextBlock Text="Telegram chat id" Classes="caption" /><TextBox Text="{Binding TelegramChat}" /></StackPanel>
+                                <StackPanel Spacing="4"><TextBlock Text="Webhook URL" Classes="caption" /><TextBox Text="{Binding WebhookUrl}" PlaceholderText="https://…" /></StackPanel>
+                                <StackPanel Spacing="4"><TextBlock Text="Repeat an unchanged bad state every (hours)" Classes="caption" /><TextBox Text="{Binding RepeatHours}" /></StackPanel>
+                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                    <Button Content="Remove token" Command="{Binding RemoveTelegramTokenCommand}" />
+                                    <Button Content="Send test" Command="{Binding SendTestAlertCommand}" />
+                                    <Button Classes="accent" Content="Save alerts" Command="{Binding SaveAlertsCommand}" />
+                                </StackPanel>
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+                </ScrollViewer>
+            </TabItem>
+
+            <TabItem Header="Logs">
+                <DockPanel Margin="4,12">
+                    <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Spacing="8" Margin="0,0,0,8">
+                        <Button Classes="link" Content="debug" Command="{Binding SetLogLevelCommand}" CommandParameter="debug" />
+                        <Button Classes="link" Content="info" Command="{Binding SetLogLevelCommand}" CommandParameter="info" />
+                        <Button Classes="link" Content="warn" Command="{Binding SetLogLevelCommand}" CommandParameter="warn" />
+                        <Button Classes="link" Content="error" Command="{Binding SetLogLevelCommand}" CommandParameter="error" />
+                    </StackPanel>
+                    <Border Background="{DynamicResource BgCard}" BorderBrush="{DynamicResource Line}" BorderThickness="1" CornerRadius="8">
+                        <ListBox ItemsSource="{Binding LogLines}">
+                            <ListBox.ItemTemplate>
+                                <DataTemplate x:DataType="vm:LogLineViewModel">
+                                    <TextBlock Text="{Binding Text}" FontFamily="Cascadia Mono, Consolas, monospace" FontSize="12" />
+                                </DataTemplate>
+                            </ListBox.ItemTemplate>
+                        </ListBox>
+                    </Border>
+                </DockPanel>
+            </TabItem>
+        </TabControl>
+    </Grid>
+</Window>

@@ -18,6 +18,9 @@
 
   <ItemGroup>
     <AvaloniaResource Include="Assets\**" />
+    <EmbeddedResource Include="Assets\fleet-probe.ps1">
+      <LogicalName>Overseer.Assets.fleet-probe.ps1</LogicalName>
+    </EmbeddedResource>
     <InternalsVisibleTo Include="Overseer.Tests" />
   </ItemGroup>
 
