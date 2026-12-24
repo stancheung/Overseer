@@ -41,7 +41,16 @@ public sealed class FleetPoller
                 gate.Release();
             }
         });
-        await Task.WhenAll(tasks).ConfigureAwait(false);
+        try
+        {
+            await Task.WhenAll(tasks).ConfigureAwait(false);
+        }
+        catch (Exception) when (cancellationToken.IsCancellationRequested)
+        {
+            throw new OperationCanceledException(cancellationToken);
+        }
+
+        cancellationToken.ThrowIfCancellationRequested();
 
         var now = DateTimeOffset.UtcNow.ToString("O");
         var okCount = 0;
@@ -186,6 +195,14 @@ public sealed class FleetPoller
 
             result.Ok = true;
             result.Payload = payload;
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception ex) when (cancellationToken.IsCancellationRequested)
+        {
+            throw new OperationCanceledException(ex.Message, ex, cancellationToken);
         }
         catch (Exception ex)
         {

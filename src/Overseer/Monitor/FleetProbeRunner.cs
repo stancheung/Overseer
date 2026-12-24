@@ -61,10 +61,12 @@ public sealed class FleetProbeRunner : IFleetProbeRunner
         {
             cancellationToken.ThrowIfCancellationRequested();
             using var client = SshSessionFactory.CreateClient(host);
+            SshCommand? command = null;
             using var cancel = cancellationToken.Register(() =>
             {
                 try
                 {
+                    // EndExecute ignores a disconnect, so drop the session and let the waiter observe the token.
                     client.Disconnect();
                 }
                 catch
@@ -72,24 +74,46 @@ public sealed class FleetProbeRunner : IFleetProbeRunner
                     // Closing the monitor should abort the probe; a disconnect race is fine.
                 }
             });
-            client.ConnectionInfo.Timeout = TimeSpan.FromSeconds(settings.TimeoutSec);
-            client.Connect();
-            cancellationToken.ThrowIfCancellationRequested();
-            using var command = client.CreateCommand(ProbeCommand);
-            command.CommandTimeout = TimeSpan.FromSeconds(Math.Max(settings.TimeoutSec + 90, 90));
-            var async = command.BeginExecute();
-            using (var stdin = command.CreateInputStream())
-            using (var writer = new StreamWriter(stdin, new UTF8Encoding(false)))
+            try
             {
-                writer.Write(Script.Value);
-                writer.Flush();
-            }
+                client.ConnectionInfo.Timeout = TimeSpan.FromSeconds(settings.TimeoutSec);
+                client.Connect();
+                cancellationToken.ThrowIfCancellationRequested();
+                command = client.CreateCommand(ProbeCommand);
+                command.CommandTimeout = TimeSpan.FromSeconds(Math.Max(settings.TimeoutSec + 90, 90));
+                var async = command.BeginExecute();
+                using (var stdin = command.CreateInputStream())
+                using (var writer = new StreamWriter(stdin, new UTF8Encoding(false)))
+                {
+                    writer.Write(Script.Value);
+                    writer.Flush();
+                }
 
-            cancellationToken.ThrowIfCancellationRequested();
-            command.EndExecute(async);
-            cancellationToken.ThrowIfCancellationRequested();
-            return ParseOutput(command.Result, command.Error, host.IpAddress);
+                WaitForExecute(async, cancellationToken);
+                command.EndExecute(async);
+                cancellationToken.ThrowIfCancellationRequested();
+                return ParseOutput(command.Result, command.Error, host.IpAddress);
+            }
+            catch (Exception) when (cancellationToken.IsCancellationRequested)
+            {
+                throw new OperationCanceledException(cancellationToken);
+            }
+            finally
+            {
+                command?.Dispose();
+            }
         }, cancellationToken).ConfigureAwait(false);
+    }
+
+    private static void WaitForExecute(IAsyncResult async, CancellationToken cancellationToken)
+    {
+        while (!async.IsCompleted)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            async.AsyncWaitHandle.WaitOne(TimeSpan.FromMilliseconds(50));
+        }
+
+        cancellationToken.ThrowIfCancellationRequested();
     }
 
     private static async Task<ProbePayload> RunLocalAsync(CancellationToken cancellationToken)

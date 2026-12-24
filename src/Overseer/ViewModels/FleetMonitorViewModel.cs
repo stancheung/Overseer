@@ -544,7 +544,14 @@ public partial class FleetMonitorViewModel : ViewModelBase, IDisposable
 
         if (text.Contains(',') && !text.Contains('.'))
         {
-            return double.TryParse(text.Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out value);
+            var comma = text.LastIndexOf(',');
+            var fractionDigits = text.Length - comma - 1;
+            // A lone comma with 1–2 following digits is a decimal separator ("2,5").
+            // Three digits ("1,000") is a thousands group, not 1.0.
+            if (fractionDigits is 1 or 2)
+            {
+                return double.TryParse(text.Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out value);
+            }
         }
 
         value = 0;

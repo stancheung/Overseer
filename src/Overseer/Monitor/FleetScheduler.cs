@@ -249,6 +249,11 @@ public sealed class FleetScheduler : IDisposable
             }
 
             var summary = await _poller.RunAsync(settings, persist, _stop.Token).ConfigureAwait(false);
+            if (_stop.IsCancellationRequested)
+            {
+                return;
+            }
+
             if (persist)
             {
                 lock (_gate)
@@ -277,6 +282,10 @@ public sealed class FleetScheduler : IDisposable
             {
                 _log.Warn("alert", $"alert evaluation failed: {ex.Message}");
             }
+        }
+        catch (OperationCanceledException) when (_stop.IsCancellationRequested)
+        {
+            _log.Info("poll", "poll cancelled");
         }
         catch (Exception ex)
         {

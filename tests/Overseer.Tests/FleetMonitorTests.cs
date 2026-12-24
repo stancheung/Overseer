@@ -548,6 +548,7 @@ public class FleetMonitorTests
             CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("de-DE");
             Assert.Equal(2.5, FleetMonitorViewModel.ParseDouble("2.5", 0));
             Assert.Equal(2.5, FleetMonitorViewModel.ParseDouble("2,5", 0));
+            Assert.Equal(0, FleetMonitorViewModel.ParseDouble("1,000", 0));
             CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("fr-FR");
             Assert.Equal(2.5, FleetMonitorViewModel.ParseDouble("2.5", 0));
         }
@@ -599,5 +600,87 @@ public class FleetMonitorTests
         {
             File.Delete(path);
         }
+    }
+
+    [Fact]
+    public async Task Cancelled_ssh_probe_returns_without_waiting_for_the_command_timeout()
+    {
+        using var server = new HangSshServer();
+        var host = new HostRecord
+        {
+            IpAddress = "127.0.0.1",
+            Username = "user",
+            Password = "pw",
+            SharePath = "",
+            DisplayName = "Hang",
+            SshPort = server.Port
+        };
+        var settings = FleetSettings.Defaults();
+        settings.TimeoutSec = 2;
+        var runner = new FleetProbeRunner();
+        using var cts = new CancellationTokenSource();
+        var probe = runner.ProbeAsync(host, settings, cts.Token);
+        await server.Executed.WaitAsync(TimeSpan.FromSeconds(10));
+        await Task.Delay(150);
+        var started = DateTime.UtcNow;
+        cts.Cancel();
+        var finished = await Task.WhenAny(probe, Task.Delay(TimeSpan.FromSeconds(3)));
+        Assert.Same(probe, finished);
+        Assert.True(DateTime.UtcNow - started < TimeSpan.FromSeconds(2));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => probe);
+    }
+
+    [Fact]
+    public async Task Cancelled_poll_writes_neither_samples_nor_alert_state()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), $"overseer-monitor-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(dir);
+        try
+        {
+            using var store = new FleetStore(Path.Combine(dir, "monitor.db"));
+            var log = new FleetLog(Path.Combine(dir, "monitor.log"));
+            var hosts = new List<HostRecord> { Host("10.0.0.8", "Wait", password: "pw") };
+            var probe = new HangingProbe();
+            var poller = new FleetPoller(store, log, probe, () => hosts);
+            var settings = FleetSettings.Defaults();
+            settings.Alert.Enabled = true;
+            settings.Alert.WebhookUrl = "http://127.0.0.1:1/overseer-cancel";
+            var alerter = new FleetAlerter(store, log, new PlainTextPasswordProtector());
+            using var scheduler = new FleetScheduler(poller, store, alerter, log, () => settings, () => hosts);
+            scheduler.StartLoop();
+            Assert.DoesNotContain("password", scheduler.StartPolling(), StringComparison.OrdinalIgnoreCase);
+            await probe.Started.Task.WaitAsync(TimeSpan.FromSeconds(8));
+            scheduler.Dispose();
+
+            var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(3);
+            while (scheduler.Running && DateTime.UtcNow < deadline)
+            {
+                await Task.Delay(20);
+            }
+
+            Assert.False(scheduler.Running);
+            Assert.Equal(0, store.CountSamples());
+            Assert.Empty(store.AlertStates());
+            Assert.Empty(store.LatestRows(80, 90, 2));
+        }
+        finally
+        {
+            Directory.Delete(dir, recursive: true);
+        }
+    }
+
+    private sealed class HangingProbe : IFleetProbeRunner
+    {
+        public TaskCompletionSource Started { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public async Task<ProbePayload> ProbeAsync(HostRecord host, FleetSettings settings, CancellationToken cancellationToken)
+        {
+            Started.TrySetResult();
+            await Task.Delay(Timeout.Infinite, cancellationToken).ConfigureAwait(false);
+            throw new InvalidOperationException("hanging probe should only end by cancellation");
+        }
+
+        public Task<byte[]?> FetchLhmAsync(string host, bool local, CancellationToken cancellationToken) =>
+            Task.FromResult<byte[]?>(null);
     }
 }

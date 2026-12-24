@@ -298,6 +298,11 @@ public partial class MainWindow : Window
 
         if (_fleetMonitor is { } open)
         {
+            if (open.WindowState == WindowState.Minimized)
+            {
+                open.WindowState = WindowState.Normal;
+            }
+
             open.Activate();
             return Task.CompletedTask;
         }
