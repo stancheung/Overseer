@@ -32,6 +32,7 @@ public partial class MainWindow : Window
         vm.RequestFileEditor += ShowFileEditorAsync;
         vm.RequestVncViewer += ShowVncViewerAsync;
         vm.RequestSshTerminal += ShowSshTerminalAsync;
+        vm.RequestFleetMonitor += ShowFleetMonitorAsync;
         vm.RequestClearHostSelection += ClearHostSelection;
         vm.RequestClearFileSelection += ClearFileListSelection;
         _ = vm.RefreshAllCommand.ExecuteAsync(null);
@@ -283,6 +284,21 @@ public partial class MainWindow : Window
         };
 
         viewer.Show(this);
+        return Task.CompletedTask;
+    }
+
+    private Task ShowFleetMonitorAsync()
+    {
+        if (DataContext is not MainViewModel vm)
+        {
+            return Task.CompletedTask;
+        }
+
+        var monitor = new FleetMonitorWindow
+        {
+            DataContext = vm.CreateFleetMonitor()
+        };
+        monitor.Show(this);
         return Task.CompletedTask;
     }
 

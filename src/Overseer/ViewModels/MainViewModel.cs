@@ -182,6 +182,7 @@ public partial class MainViewModel : ViewModelBase
     public event Func<FileEditorViewModel, Task<bool>>? RequestFileEditor;
     public event Func<HostRecord, Task>? RequestVncViewer;
     public event Func<HostRecord, Task>? RequestSshTerminal;
+    public event Func<Task>? RequestFleetMonitor;
     public event Action? RequestClearHostSelection;
     public event Action? RequestClearFileSelection;
 
@@ -259,6 +260,12 @@ public partial class MainViewModel : ViewModelBase
         OnPropertyChanged(nameof(ConnectedCount));
         OnPropertyChanged(nameof(HasNoHosts));
     }
+
+    public FleetMonitorViewModel CreateFleetMonitor() =>
+        new(_repository, AppServices.CreatePasswordProtector());
+
+    [RelayCommand]
+    private Task OpenMonitorAsync() => RequestFleetMonitor?.Invoke() ?? Task.CompletedTask;
 
     [RelayCommand]
     private async Task RefreshAllAsync()

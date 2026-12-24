@@ -43,6 +43,7 @@ The solution **builds on Linux** (including `-r win-x64`) for CI and cloud agent
 6. **SMB / SFTP toggle** — switch the file browser protocol. SMB uses UNC paths; SFTP uses POSIX paths and the host’s SSH credentials (falling back to the SMB username/password when SSH fields are empty).
 7. **Browse** — click a host to connect and list files. Upload, download, delete, and in-app text edit work for both SMB and SFTP.
 8. **Open in Explorer** — SMB only; opens the current UNC in `explorer.exe`.
+9. **Monitor** — opens the fleet monitor. Polling never starts on its own: press **Start polling** after hosts have SSH passwords. Commit, RAM, CPU, disk, and NIC rates prefer Libre Hardware Monitor on port 8085 and fall back to CIM. Temperatures come only from LHM. History is stored in `%LOCALAPPDATA%\Overseer\monitor.db`.
 
 ### SSH / SFTP
 
@@ -82,6 +83,9 @@ Re-importing updates by IP; omitted columns keep stored values.
 
 ```text
 %LOCALAPPDATA%\Overseer\hosts.db
+%LOCALAPPDATA%\Overseer\monitor.db
+%LOCALAPPDATA%\Overseer\monitor-settings.json
+%LOCALAPPDATA%\Overseer\monitor.log
 ```
 
 Schema columns include the previous SMB/VNC fields plus `SshPort`, `SshUsername`, `SshPasswordBlob`, `SftpHomePath`. Older databases are migrated in place with `ALTER TABLE`.
@@ -100,8 +104,9 @@ src/Overseer/
   Data/                       SQLite host repository
   Models/
   Services/                   DPAPI, CSV, SMB (Windows WNet), SFTP/SSH.NET, RFB/VNC
+  Monitor/                    Fleet poll, LHM merge, SQLite history, alerts
   ViewModels/
-  Views/                      Main, host editor, file editor, VNC, SSH terminal
+  Views/                      Main, host editor, file editor, VNC, SSH terminal, fleet monitor
 samples/
   hosts.sample.csv
 ```
