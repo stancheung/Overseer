@@ -58,8 +58,9 @@ public sealed class FleetProbeRunner : IFleetProbeRunner
     private static async Task<ProbePayload> RunSshAsync(HostRecord host, FleetSettings settings, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        using var client = SshSessionFactory.CreateClient(host);
+        var client = SshSessionFactory.CreateClient(host);
         SshCommand? command = null;
+        var disposeClient = true;
         using var cancel = cancellationToken.Register(() =>
         {
             try
@@ -70,21 +71,11 @@ public sealed class FleetProbeRunner : IFleetProbeRunner
             {
                 // Closing the monitor should abort the probe; a disconnect race is fine.
             }
-
-            try
-            {
-                // Connect() ignores Disconnect during the handshake, so dispose to close the socket.
-                client.Dispose();
-            }
-            catch
-            {
-                // Dispose after a cancelled connect is best-effort.
-            }
         });
         try
         {
             client.ConnectionInfo.Timeout = TimeSpan.FromSeconds(settings.TimeoutSec);
-            await client.ConnectAsync(cancellationToken).ConfigureAwait(false);
+            await ConnectOrCancelAsync(client, cancellationToken).ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
             return await Task.Run(() =>
             {
@@ -104,6 +95,11 @@ public sealed class FleetProbeRunner : IFleetProbeRunner
                 return ParseOutput(command.Result, command.Error, host.IpAddress);
             }, cancellationToken).ConfigureAwait(false);
         }
+        catch (ConnectAbandonedException)
+        {
+            disposeClient = false;
+            throw new OperationCanceledException(cancellationToken);
+        }
         catch (Exception) when (cancellationToken.IsCancellationRequested)
         {
             throw new OperationCanceledException(cancellationToken);
@@ -111,7 +107,48 @@ public sealed class FleetProbeRunner : IFleetProbeRunner
         finally
         {
             command?.Dispose();
+            if (disposeClient)
+            {
+                client.Dispose();
+            }
         }
+    }
+
+    private static async Task ConnectOrCancelAsync(SshClient client, CancellationToken cancellationToken)
+    {
+        // SSH.NET honours the token for TCP connect and the banner only. Key exchange and
+        // authentication still block until TimeoutSec, so race the handshake against cancel.
+        var connectTask = client.ConnectAsync(cancellationToken);
+        var cancelled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var registration = cancellationToken.Register(() => cancelled.TrySetResult());
+        var winner = await Task.WhenAny(connectTask, cancelled.Task).ConfigureAwait(false);
+        if (winner == connectTask)
+        {
+            await connectTask.ConfigureAwait(false);
+            return;
+        }
+
+        _ = connectTask.ContinueWith(static (task, state) =>
+        {
+            if (task.IsFaulted)
+            {
+                _ = task.Exception;
+            }
+
+            try
+            {
+                ((SshClient)state!).Dispose();
+            }
+            catch
+            {
+                // The abandoned handshake times out later; dispose is best-effort.
+            }
+        }, client, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+        throw new ConnectAbandonedException();
+    }
+
+    private sealed class ConnectAbandonedException : Exception
+    {
     }
 
     private static void WaitForExecute(IAsyncResult async, CancellationToken cancellationToken)

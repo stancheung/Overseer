@@ -671,6 +671,52 @@ public class FleetMonitorTests
     }
 
     [Fact]
+    public async Task Cancelled_ssh_probe_returns_after_the_banner_when_key_exchange_stalls()
+    {
+        var listener = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+        listener.Start();
+        System.Net.Sockets.TcpClient? accepted = null;
+        var accept = Task.Run(async () =>
+        {
+            accepted = await listener.AcceptTcpClientAsync();
+            var banner = "SSH-2.0-OpenSSH_9.0\r\n"u8.ToArray();
+            await accepted.GetStream().WriteAsync(banner);
+            await accepted.GetStream().FlushAsync();
+        });
+        try
+        {
+            var port = ((System.Net.IPEndPoint)listener.LocalEndpoint).Port;
+            var host = ProbeHost(port, "Kex");
+            var settings = FleetSettings.Defaults();
+            settings.TimeoutSec = 20;
+            var runner = new FleetProbeRunner();
+            using var cts = new CancellationTokenSource();
+            var probe = runner.ProbeAsync(host, settings, cts.Token);
+            await accept.WaitAsync(TimeSpan.FromSeconds(5));
+            await Task.Delay(300);
+            await AssertCancelledPromptly(probe, cts);
+        }
+        finally
+        {
+            accepted?.Dispose();
+            listener.Stop();
+        }
+    }
+
+    [Fact]
+    public async Task Cancelled_ssh_probe_returns_when_authentication_stalls()
+    {
+        using var server = new HangSshServer(stallAuthentication: true);
+        var settings = FleetSettings.Defaults();
+        settings.TimeoutSec = 20;
+        var runner = new FleetProbeRunner();
+        using var cts = new CancellationTokenSource();
+        var probe = runner.ProbeAsync(ProbeHost(server.Port, "Auth"), settings, cts.Token);
+        await server.AuthStarted.WaitAsync(TimeSpan.FromSeconds(10));
+        await AssertCancelledPromptly(probe, cts);
+    }
+
+    [Fact]
     public async Task Cancelled_poll_writes_neither_samples_nor_alert_state()
     {
         var dir = Path.Combine(Path.GetTempPath(), $"overseer-monitor-{Guid.NewGuid():N}");
@@ -707,6 +753,26 @@ public class FleetMonitorTests
         {
             Directory.Delete(dir, recursive: true);
         }
+    }
+
+    private static HostRecord ProbeHost(int port, string name) => new()
+    {
+        IpAddress = "127.0.0.1",
+        Username = "user",
+        Password = "pw",
+        SharePath = "",
+        DisplayName = name,
+        SshPort = port
+    };
+
+    private static async Task AssertCancelledPromptly(Task probe, CancellationTokenSource cts)
+    {
+        var started = DateTime.UtcNow;
+        cts.Cancel();
+        var finished = await Task.WhenAny(probe, Task.Delay(TimeSpan.FromSeconds(3)));
+        Assert.Same(probe, finished);
+        Assert.True(DateTime.UtcNow - started < TimeSpan.FromSeconds(2));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => probe);
     }
 
     private sealed class HangingProbe : IFleetProbeRunner

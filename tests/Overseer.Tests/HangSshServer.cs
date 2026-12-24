@@ -12,10 +12,14 @@ namespace Overseer.Tests;
 internal sealed class HangSshServer : IDisposable
 {
     private readonly SshServer _server;
+    private readonly bool _stallAuthentication;
+    private readonly ManualResetEventSlim _releaseAuth = new(false);
     private readonly TaskCompletionSource _executed = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly TaskCompletionSource _authStarted = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-    public HangSshServer()
+    public HangSshServer(bool stallAuthentication = false)
     {
+        _stallAuthentication = stallAuthentication;
         Port = FreePort();
         _server = new SshServer(new StartingInfo(IPAddress.Loopback, Port, "SSH-2.0-OverseerTest"));
         _server.AddHostKey("ecdsa-sha2-nistp256", KeyGenerator.GenerateECDsaKeyPem("nistp256"));
@@ -27,8 +31,11 @@ internal sealed class HangSshServer : IDisposable
 
     public Task Executed => _executed.Task;
 
+    public Task AuthStarted => _authStarted.Task;
+
     public void Dispose()
     {
+        _releaseAuth.Set();
         try
         {
             _server.Stop();
@@ -39,6 +46,7 @@ internal sealed class HangSshServer : IDisposable
         }
 
         _server.Dispose();
+        _releaseAuth.Dispose();
     }
 
     private void OnConnectionAccepted(object? sender, Session session)
@@ -47,7 +55,18 @@ internal sealed class HangSshServer : IDisposable
         {
             if (service is UserAuthService auth)
             {
-                auth.UserAuth += (_, args) => args.Result = args.AuthMethod == "password";
+                auth.UserAuth += (_, args) =>
+                {
+                    if (_stallAuthentication)
+                    {
+                        _authStarted.TrySetResult();
+                        _releaseAuth.Wait();
+                        args.Result = false;
+                        return;
+                    }
+
+                    args.Result = args.AuthMethod == "password";
+                };
             }
             else if (service is ConnectionService connection)
             {
